@@ -1,0 +1,2 @@
+# Permit the phone's video group to control only the torch brightness.
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="white:flash-0", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"

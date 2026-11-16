@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Torch
+Name[ru]=Фонарик
+Comment=Toggle the phone torch
+Icon=flashlight
+Exec=/usr/local/bin/vermeer-controls torch
+Terminal=false
+Categories=Utility;
+NoDisplay=true
+StartupNotify=false

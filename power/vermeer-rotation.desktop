@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Auto-rotate
+Name[ru]=Автоповорот
+Comment=Toggle automatic screen rotation
+Icon=rotation-allowed
+Exec=/usr/local/bin/vermeer-controls rotation
+Terminal=false
+Categories=Utility;
+NoDisplay=true
+StartupNotify=false
