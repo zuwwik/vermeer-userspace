@@ -1,0 +1,17 @@
+{
+  "source": {
+    "url": "https://github.com/radxa-pkg/qcom-va-driver.git",
+    "revision": "0980a1decf26d34c9aa71cd0a4a0d25703a7a17f",
+    "version": "1.1.1",
+    "apk_version": "1.1.1_git20261115-r1"
+  },
+  "architecture": "aarch64-linux-musl",
+  "driver_sha256": "3d8124a1ec3b40cc9e507c74d12d31e4a50c018ceaa51b85d4a13a4f1e1cc8b7",
+  "kernel_release": "7.2.0-sm8550-fp2+",
+  "backends": {
+    "gpu_copy": false,
+    "cdsp_vpp": false,
+    "vulkan_vpp": false
+  },
+  "standalone_test_programs": false
+}
