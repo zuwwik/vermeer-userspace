@@ -1,0 +1,9 @@
+[Unit]
+Description=Release stale Vermeer ALSA handles after device removal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/vermeer-audio-hotplug
+TimeoutStartSec=12
+NoNewPrivileges=yes
+UMask=0077

@@ -23,3 +23,21 @@ contain private information and must stay off public repositories.
 The helper does not restart or reconfigure the DSP. It records failures for
 diagnosis; it does not fix the initial charger-firmware exceptions. Experimental
 USB power policies and temporary kernel observers are not part of this setup.
+
+# ALSA device removal
+
+Install `vermeer-audio-hotplug.py` as
+`/usr/local/libexec/vermeer-audio-hotplug`, and the matching `.service` and
+`.path` files under `~/.config/systemd/user/`. Enable
+`vermeer-audio-hotplug.path` with `systemctl --user enable --now`.
+
+The path unit reacts to changes in `/dev/snd`; there is no background polling.
+The helper checks the session's actual WirePlumber and PipeWire service PIDs,
+then restarts only a service still holding a deleted ALSA control or PCM
+device. It does not open a microphone, change mixer settings, or restart ADSP.
+
+This handles an observed recovery stall: `snd_card_disconnect_sync()` waits
+for two deleted `controlC0` descriptors retained by WirePlumber, so ADSP's
+GLINK removal cannot finish. Releasing those descriptors allowed recovery
+to finish without a phone reboot. This is separate from the initial closed
+DSP firmware exception, whose source remains unproven.

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch Vermeer ALSA device hotplug
+
+[Path]
+PathChanged=/dev/snd
+Unit=vermeer-audio-hotplug.service
+
+[Install]
+WantedBy=default.target
