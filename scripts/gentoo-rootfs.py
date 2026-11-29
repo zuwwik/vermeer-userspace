@@ -416,21 +416,16 @@ ExecStart=/usr/local/libexec/vermeer-grow-filesystems
 [Install]
 WantedBy=multi-user.target
 ''')
-        home = self.work / 'home-tree'
-        home.mkdir(exist_ok=True)
-        user_home = self.root / 'home' / self.c['username']
-        if user_home.exists():
-            shutil.copytree(user_home, home / self.c['username'], dirs_exist_ok=True, symlinks=True)
-            shutil.rmtree(user_home)
-        os.chown(home / self.c['username'], self.c['uid'], self.c['uid'])
-        for path in home.rglob('*'):
-            os.chown(path, self.c['uid'], self.c['uid'], follow_symlinks=False)
         self.chroot(['/usr/bin/systemd-sysusers'])
         self.chroot(['/usr/bin/systemd-tmpfiles', '--create', '--exclude-prefix=/dev',
                      '--exclude-prefix=/sys', '--exclude-prefix=/proc', '--exclude-prefix=/run'])
         self.chroot(['/bin/chown', '-R', 'fastrpc:fastrpc', '/var/lib/hexagonrpcd'])
-        self.chroot(['/bin/systemctl', '--global', 'enable', 'vermeer-camera-compat.service', 'vermeer-audio-hotplug.path'])
-        self.chroot(['/bin/systemctl', '--global', 'enable', 'pipewire.socket', 'pipewire-pulse.socket', 'wireplumber.service'])
+        user_home = self.root / 'home' / self.c['username']
+        login_home = '/home/' + self.c['username']
+        self.chroot(['/usr/bin/env', 'HOME=' + login_home, 'XDG_CONFIG_HOME=' + login_home + '/.config',
+                     '/bin/systemctl', '--user', '--no-reload', 'enable',
+                     'vermeer-camera-compat.service', 'vermeer-audio-hotplug.path',
+                     'pipewire.socket', 'pipewire-pulse.socket', 'wireplumber.service'])
         self.chroot(['/bin/systemctl', 'enable', 'vermeer-grow-filesystems.service'])
         self.chroot(['/bin/systemctl', 'enable', 'vermeer-usb-serial.service', 'serial-getty@ttyGS0.service'])
         if self.c.get('disable_modem', False):
@@ -471,6 +466,14 @@ print('BSP runtime library resolution: PASS')
             if path.exists():
                 shutil.rmtree(path)
             path.mkdir(parents=True)
+        home = self.work / 'home-tree'
+        home.mkdir(exist_ok=True)
+        if user_home.exists():
+            shutil.copytree(user_home, home / self.c['username'], dirs_exist_ok=True, symlinks=True)
+            shutil.rmtree(user_home)
+        os.chown(home / self.c['username'], self.c['uid'], self.c['uid'])
+        for path in home.rglob('*'):
+            os.chown(path, self.c['uid'], self.c['uid'], follow_symlinks=False)
         self.state['kernelrelease'] = release
 
     def initramfs_devices(self, image):

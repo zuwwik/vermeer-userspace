@@ -192,6 +192,9 @@ SSC/libssc/proxy, UCM/topology, haptics, Iris VAAPI, power/udev helpers. Пол�
 UUID/fstab, fastrpc state permissions, user camera/audio units, первое расширение
 Btrfs. В Home идёт только новый домашний каталог аккаунта; настройки из Nura
 не переносятся. Machine-id и host SSH keys генерируются заново при загрузке.
+PipeWire/WirePlumber, камера и audio hotplug включаются offline только для
+`zuwwiks`, с учётом unit aliases. Глобальный автозапуск для greeter SDDM не
+добавляется: он не должен конкурировать за ALSA/Bluetooth/камеры с рабочей сессией.
 После ldconfig проверяются реальные runtime-зависимости BSP через target ldd;
 пропавшая библиотека останавливает финализацию. Это проверка ABI/поиска библиотек,
 не проверка аппаратуры на ПК. Перечень установленных пакетов сохраняется в
