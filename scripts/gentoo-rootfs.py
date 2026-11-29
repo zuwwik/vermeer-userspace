@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+"""Resumable Gentoo ARM64 preparation and three offline filesystem images."""
+import argparse
+import ctypes
+import errno
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+import uuid
+
+PROJECT = Path(__file__).resolve().parents[1]
+PHASES = ('fetch', 'extract', 'configure', 'packages', 'flatpak', 'kernel', 'sdk', 'bsp', 'finalize', 'uboot', 'images')
+PACKAGES = [
+    'kde-plasma/plasma-meta', 'gui-apps/sddm', 'kde-apps/gwenview', 'www-client/firefox-bin',
+    'kde-apps/dragon', 'kde-apps/ark', 'app-arch/unrar', 'dev-vcs/git', 'kde-apps/kate',
+    'x11-terms/kitty', 'kde-apps/dolphin', 'kde-plasma/plasma-systemmonitor', 'kde-apps/kcalc',
+    'net-p2p/qbittorrent', 'sys-apps/flatpak', 'app-admin/sudo', 'app-editors/nano',
+    'app-misc/fastfetch', 'net-misc/networkmanager', 'net-misc/dhcpcd', 'net-misc/openssh', 'net-wireless/bluez',
+    'media-video/pipewire', 'media-video/wireplumber', 'media-libs/alsa-ucm-conf', 'media-sound/alsa-utils',
+    'sys-fs/btrfs-progs', 'sys-kernel/dracut', 'sys-apps/zram-generator', 'sys-auth/fprintd',
+    'media-libs/libva', 'media-video/libva-utils', 'media-video/ffmpeg',
+    'media-tv/v4l-utils', 'dev-util/vulkan-tools', 'dev-python/pygobject',
+    'sys-kernel/linux-firmware', 'net-wireless/wireless-regdb',
+    'media-libs/gst-plugins-base', 'media-plugins/gst-plugins-meta',
+    'dev-build/meson', 'dev-build/ninja', 'dev-build/cmake', 'dev-util/pkgconf',
+    'dev-libs/glib', 'dev-libs/libgudev', 'dev-libs/protobuf-c', 'net-libs/libqrtr-glib',
+    'dev-libs/json-c', 'dev-libs/libyaml', 'net-libs/gnutls', 'dev-libs/libgusb',
+    'x11-libs/libdrm', 'media-libs/libjpeg-turbo', 'media-libs/tiff', 'dev-libs/libevent',
+    'dev-qt/qtbase:6', 'dev-qt/qtdeclarative:6', 'dev-qt/qtwayland:6',
+    'dev-python/jinja2', 'dev-python/pyyaml', 'dev-python/ply',
+]
+
+
+def run(argv, **kw):
+    print('+', ' '.join(str(x) for x in argv), flush=True)
+    return subprocess.run([str(x) for x in argv], check=True, **kw)
+
+
+def hash_file(path, kind='sha256'):
+    digest = hashlib.new(kind)
+    with path.open('rb') as stream:
+        for data in iter(lambda: stream.read(4 * 1024 * 1024), b''):
+            digest.update(data)
+    return digest.hexdigest()
+
+
+class Gentoo:
+    def __init__(self, config):
+        self.c = config
+        self.work = (PROJECT / config['work_dir']).resolve()
+        if self.work == PROJECT or not self.work.is_relative_to(PROJECT):
+            raise ValueError('work_dir must be a dedicated directory below the project')
+        self.work.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.work.chmod(0o700)
+        self.root = self.work / 'root-tree/@'
+        if not self.root.resolve().is_relative_to(self.work):
+            raise ValueError('root-tree must stay inside its dedicated work_dir')
+        self.downloads = self.work / 'downloads'
+        self.downloads.mkdir(exist_ok=True)
+        self.state_file = self.work / 'state.json'
+        self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {'completed': []}
+        identity = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+        if self.state.get('configuration') not in (None, identity):
+            raise ValueError('Configuration changed: use a separate work_dir or review/update the checkpoint explicitly')
+        self.state['configuration'] = identity
+        for key in ('hostname', 'username'):
+            if not re.fullmatch(r'[a-z][a-z0-9-]*', self.c[key]):
+                raise ValueError('Invalid ' + key)
+        for key in ('boot_mib', 'root_image_mib', 'home_image_mib', 'make_jobs'):
+            if isinstance(config[key], bool) or int(config[key]) < 1:
+                raise ValueError('Expected a positive integer: ' + key)
+        if not 1000 <= int(config['uid']) < 65534:
+            raise ValueError('Use a regular user UID supported by the namespace mapping')
+        if not isinstance(config.get('disable_modem', False), bool):
+            raise ValueError('disable_modem must be a JSON boolean')
+
+    def save(self):
+        temporary = self.state_file.with_suffix('.new')
+        with temporary.open('w') as stream:
+            stream.write(json.dumps(self.state, indent=2) + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(self.state_file)
+        directory = os.open(self.work, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    def write(self, path, data, mode=0o644):
+        dest = self.root / path.lstrip('/')
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(data)
+        dest.chmod(mode)
+
+    def get(self, url, path):
+        if path.exists():
+            return
+        temporary = path.with_suffix(path.suffix + '.part')
+        print('Download:', url, flush=True)
+        with urllib.request.urlopen(url, timeout=60) as response, temporary.open('wb') as output:
+            shutil.copyfileobj(response, output, 1024 * 1024)
+        temporary.replace(path)
+
+    def fetch(self):
+        index = self.downloads / 'latest-stage3.txt'
+        self.get(self.c['stage_index'], index)
+        keyring = self.work / 'gentoo-release.gpg'
+        key_data = Path(self.c['keyring']).read_bytes()
+        if key_data.startswith(b'-----BEGIN PGP PUBLIC KEY BLOCK-----'):
+            run(['gpg', '--batch', '--yes', '--dearmor', '--output', keyring, self.c['keyring']])
+        else:
+            keyring.write_bytes(key_data)
+        run(['gpgv', '--keyring', keyring, index])
+        match = re.search(r'^(\d{8}T\d{6}Z/stage3-arm64-systemd-[A-Za-z0-9]+\.tar\.xz) (\d+)\s*$', index.read_text(), re.M)
+        if not match:
+            raise ValueError('Unexpected signed stage3 index')
+        relative, size = match.group(1), int(match.group(2))
+        base = self.c['stage_index'].rsplit('/', 1)[0] + '/'
+        archive = self.downloads / Path(relative).name
+        signature = self.downloads / (archive.name + '.asc')
+        self.get(base + relative, archive)
+        self.get(base + relative + '.asc', signature)
+        if archive.stat().st_size != size:
+            raise ValueError('Truncated stage3 archive; remove the incomplete download and retry')
+        run(['gpgv', '--keyring', keyring, signature, archive])
+        self.state['stage3'] = {'url': base + relative, 'file': str(archive),
+                                'size': size, 'sha512': hash_file(archive, 'sha512')}
+
+    def extract(self):
+        archive = Path(self.state['stage3']['file'])
+        if hash_file(archive, 'sha512') != self.state['stage3']['sha512']:
+            raise ValueError('Stage3 changed after verification')
+        self.root.mkdir(parents=True, exist_ok=True)
+        # Device nodes are supplied by devtmpfs at boot and bind mounts in chroot.
+        # Creating host-backed device nodes is intentionally unavailable in a user namespace.
+        run(['tar', 'xpf', archive, '--xattrs', '--xattrs-include=*.*', '--numeric-owner',
+             '--exclude=./dev/console', '--exclude=./dev/null', '-C', self.root])
+        header = (self.root / 'bin/bash').resolve().read_bytes()[:20]
+        if header[:6] != b'\x7fELF\x02\x01' or header[18:20] != b'\xb7\x00':
+            raise ValueError('Extracted /bin/bash is not ARM64 ELF')
+        # Resolve a target absolute symlink without touching the host resolver file.
+        resolver = self.root / 'etc/resolv.conf'
+        resolver.unlink(missing_ok=True)
+        resolver.write_bytes(Path('/etc/resolv.conf').read_bytes())
+
+    def chroot(self, argv, **kw):
+        mounted = []
+        try:
+            for name, source in (('dev', '/dev'), ('sys', '/sys')):
+                target = self.root / name
+                target.mkdir(exist_ok=True)
+                run(['mount', '--rbind', source, target])
+                mounted.append(target)
+                run(['mount', '--make-rslave', target])
+            pts = self.root / 'dev/pts'
+            run(['mount', '-t', 'devpts', '-o', 'newinstance,ptmxmode=0666,mode=0620,gid=5', 'devpts', pts])
+            mounted.append(pts)
+            ptmx = self.root / 'dev/ptmx'
+            run(['mount', '--bind', pts / 'ptmx', ptmx])
+            mounted.append(ptmx)
+            project_mount = self.root / 'opt/vermeer-build-rootfs-files'
+            project_mount.mkdir(parents=True, exist_ok=True)
+            run(['mount', '--bind', PROJECT, project_mount])
+            mounted.append(project_mount)
+            for kind, target in (('proc', self.root / 'proc'), ('tmpfs', self.root / 'run')):
+                target.mkdir(parents=True, exist_ok=True)
+                run(['mount', '-t', kind, '-o', 'nosuid,nodev', kind, target])
+                mounted.append(target)
+            shm = self.root / 'dev/shm'
+            if shm.is_symlink():
+                relative = Path(os.readlink(shm))
+                shm = self.root / str(relative).lstrip('/') if relative.is_absolute() else shm.parent / relative
+            if not shm.parent.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError('Target shared-memory path escapes rootfs')
+            shm.mkdir(parents=True, exist_ok=True)
+            run(['mount', '-t', 'tmpfs', '-o', 'nosuid,nodev,noexec,mode=1777', 'tmpfs', shm])
+            mounted.append(shm)
+            environment = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+                           'HOME': '/root', 'USER': 'root', 'LOGNAME': 'root',
+                           'LANG': 'C.UTF-8', 'TERM': os.environ.get('TERM', 'dumb'),
+                           'QEMU_CPU': self.c.get('qemu_cpu', 'cortex-a76')}
+            for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
+                         'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'):
+                if name in os.environ:
+                    environment[name] = os.environ[name]
+            return run(['chroot', self.root, *argv], env=environment, **kw)
+        finally:
+            libc = ctypes.CDLL(None, use_errno=True)
+            for target in reversed(mounted):
+                # All mounts belong to this private mount namespace. Detach each
+                # tree directly, without relying on the host's mount/utab cache.
+                if libc.umount2(os.fsencode(target), 2) != 0:
+                    error = ctypes.get_errno()
+                    if error not in (errno.EINVAL, errno.ENOENT):
+                        raise OSError(error, os.strerror(error), str(target))
+
+    def configure(self):
+        c = self.c
+        settings = f'''COMMON_FLAGS={shlex.quote(c['common_flags'])}
+CFLAGS="${{COMMON_FLAGS}}"
+CXXFLAGS="${{COMMON_FLAGS}}"
+FCFLAGS="${{COMMON_FLAGS}}"
+FFLAGS="${{COMMON_FLAGS}}"
+MAKEOPTS="-j{int(c['make_jobs'])}"
+VIDEO_CARDS="freedreno"
+ACCEPT_LICENSE={shlex.quote(c['accept_license'])}
+GENTOO_MIRRORS={shlex.quote(c['mirrors'])}
+EMERGE_DEFAULT_OPTS="--jobs=1 --autounmask=n"
+'''
+        previous = (self.root / 'etc/portage/make.conf').read_text()
+        for key in re.findall(r'^(\w+)=', settings, re.M):
+            previous = re.sub(r'^' + key + r'=.*\n?', '', previous, flags=re.M)
+        self.write('/etc/portage/make.conf', previous.rstrip() + '\n' + settings)
+        self.write('/etc/portage/package.use/vermeer', '''media-libs/mesa wayland vulkan opengl gles2
+media-video/ffmpeg vaapi
+media-libs/gstreamer introspection
+media-libs/gst-plugins-base introspection
+kde-plasma/plasma-meta systemd -elogind bluetooth networkmanager sddm virtualkeyboard -webengine
+media-video/pipewire sound-server pipewire-alsa bluetooth pulseaudio -modemmanager
+net-misc/networkmanager -modemmanager
+www-client/firefox-bin wayland
+''')
+        self.write('/etc/hostname', c['hostname'] + '\n')
+        self.write('/etc/hosts', '127.0.0.1 localhost\n127.0.1.1 ' + c['hostname'] + '\n::1 localhost\n')
+        self.write('/etc/timezone', c['timezone'] + '\n')
+        self.write('/etc/locale.gen', c['locale'] + ' UTF-8\n')
+        self.write('/etc/env.d/02locale', 'LANG="' + c['locale'] + '"\n')
+        self.write('/etc/systemd/zram-generator.conf', '[zram0]\nzram-size = ' + str(c['zram_mib']) + '\ncompression-algorithm = zstd\n')
+        self.write('/etc/sddm.conf.d/10-vermeer.conf', '[Theme]\nCurrent=breeze\n')
+        self.write('/etc/sudoers.d/10-wheel', '%wheel ALL=(ALL:ALL) ALL\n', 0o440)
+        self.chroot(['/bin/bash', '-euc', r'''emerge-webrsync
+eselect news list || [ "$?" -eq 1 ]
+PAGER=cat eselect news read all
+eselect profile list
+python3 - <<'PY'
+import re, subprocess
+text=subprocess.check_output(['eselect','profile','list'],text=True)
+choices=[(i,p) for i,p in re.findall(r'\[(\d+)\]\s+(\S+)',text) if 'arm64' in p and p.endswith('/desktop/plasma/systemd') and 'musl' not in p]
+if not choices: raise SystemExit('No matching ARM64 glibc Plasma/systemd profile; inspect profile list')
+subprocess.run(['eselect','profile','set',choices[-1][0]],check=True)
+PY
+locale-gen
+env-update
+'''])
+        hashes = json.loads((PROJECT / c['password_hash_file']).read_text())
+        users = (self.root / 'etc/passwd').read_text()
+        if not any(line.startswith(c['username'] + ':') for line in users.splitlines()):
+            self.chroot(['/usr/sbin/useradd', '-m', '-U', '-u', str(c['uid']), '-G', 'wheel,users', '-s', '/bin/bash', c['username']])
+        self.chroot(['/usr/sbin/chpasswd', '-e'], input='root:' + hashes['root'] + '\n' + c['username'] + ':' + hashes['user'] + '\n', text=True)
+
+    def packages(self):
+        # Bootstrap the documented Pillow -> Harfbuzz -> GLib -> docutils cycle.
+        bootstrap = self.root / 'etc/portage/package.use/00-vermeer-bootstrap'
+        if not self.state.get('pillow_bootstrapped'):
+            bootstrap.write_text('dev-python/pillow -truetype\n')
+            self.chroot(['/usr/bin/emerge', '--oneshot', 'dev-python/pillow'])
+            self.state['pillow_bootstrapped'] = True
+            self.save()
+        self.chroot(['/usr/bin/emerge', '--update', '--deep', '--newuse', '@world'])
+        self.chroot(['/usr/bin/emerge', '--noreplace', *PACKAGES])
+        if bootstrap.exists():
+            bootstrap.unlink()
+            self.chroot(['/usr/bin/emerge', '--oneshot', '--newuse', 'dev-python/pillow'])
+        timezone = self.root / 'usr/share/zoneinfo' / self.c['timezone']
+        if not timezone.is_file():
+            raise ValueError('Requested timezone not installed')
+        localtime = self.root / 'etc/localtime'
+        localtime.unlink(missing_ok=True)
+        localtime.symlink_to('/usr/share/zoneinfo/' + self.c['timezone'])
+        self.chroot(['/usr/sbin/visudo', '-cf', '/etc/sudoers'])
+        self.chroot(['/bin/systemctl', 'enable', 'sddm', 'NetworkManager', 'bluetooth', 'fstrim.timer'])
+        self.chroot(['/bin/systemctl', 'enable', 'sshd'])
+        self.chroot(['/usr/bin/emerge', '--info'], stdout=(self.work / 'emerge-info.txt').open('w'))
+
+    def flatpak(self):
+        self.chroot(['/usr/bin/flatpak', '--system', 'remote-add', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
+        for app in ('org.telegram.desktop', 'com.github.wwmm.easyeffects'):
+            self.chroot(['/usr/bin/flatpak', '--system', 'remote-info', '--arch=aarch64', 'flathub', app])
+            self.chroot(['/usr/bin/flatpak', '--system', 'install', '--noninteractive', '--arch=aarch64', 'flathub', app])
+
+    def bsp(self):
+        bundle = PROJECT / self.c['bsp_bundle']
+        manifest = json.loads((bundle / 'manifest.json').read_text())
+        required = {'audio', 'sensors', 'camera', 'fingerprint', 'fingerprint-ui', 'vaapi', 'haptics'}
+        if manifest['libc'] != 'glibc' or not required <= set(manifest['components']):
+            raise ValueError('Build the full glibc BSP first; see GENTOO_INSTALL_3IMAGES.md')
+        if not manifest.get('contains_private_inputs'):
+            raise ValueError('Import your verified firmware/profile/TA/calibration before BSP installation')
+        shutil.copytree(bundle / 'packages/gentoo-overlay', self.root / 'var/db/repos/vermeer', dirs_exist_ok=True)
+        shutil.copytree(bundle / 'packages/gentoo-distfiles', self.root / 'var/cache/distfiles', dirs_exist_ok=True)
+        self.write('/etc/portage/repos.conf/vermeer.conf', '[vermeer]\nlocation = /var/db/repos/vermeer\nmasters = gentoo\nauto-sync = no\n')
+        self.write('/etc/portage/package.accept_keywords/vermeer', '*/*::vermeer ~arm64\n')
+        self.chroot(['/bin/bash', '-euc',
+            "find /var/db/repos/vermeer -name '*.ebuild' -exec ebuild {} manifest \\;\n"
+            'emerge --noreplace sys-apps/vermeer-bsp\n'])
+        ownership = json.loads((bundle / 'components.json').read_text())
+        private_files = [item for item in manifest['files'] if item['path'] not in ownership]
+        private_bundle = self.work / 'private-bundle'
+        private_root = private_bundle / 'rootfs'
+        private_root.mkdir(parents=True, exist_ok=True)
+        for item in private_files:
+            source, target = bundle / 'rootfs' / item['path'], private_root / item['path']
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if 'symlink' in item:
+                if not target.is_symlink():
+                    target.symlink_to(item['symlink'])
+            else:
+                shutil.copy2(source, target)
+        private_manifest = {**manifest, 'files': private_files}
+        (private_bundle / 'manifest.json').write_text(json.dumps(private_manifest, indent=2) + '\n')
+        run([sys.executable, PROJECT / 'scripts/install.py', '--bundle', private_bundle,
+             '--rootfs', self.root, '--replace-existing'])
+
+    def kernel(self):
+        c = json.loads((PROJECT / 'config.example.json').read_text())
+        c.update(cross_compile=self.c['kernel_cross_compile'],
+                 build_dir='build/gentoo-image-kernel', output=str(Path(self.c['kernel_set']).parent))
+        config = self.work / 'kernel-config.json'
+        config.write_text(json.dumps(c, indent=2) + '\n')
+        options = ['--disable-modem'] if self.c.get('disable_modem', False) else []
+        run([sys.executable, PROJECT / 'scripts/build-kernel.py', '--config', config,
+             '--btrfs', '--camera-loopback', *options])
+
+    def sdk(self):
+        sdk = self.work / 'sdk'
+        sdk.mkdir(exist_ok=True)
+        for name in ('usr/include', 'usr/lib', 'usr/lib64', 'usr/share/pkgconfig', 'lib', 'lib64'):
+            source = self.root / name
+            if source.is_symlink():
+                destination = sdk / name
+                if not destination.is_symlink():
+                    destination.symlink_to(os.readlink(source), target_is_directory=True)
+            elif source.exists():
+                destination = sdk / name
+                destination.mkdir(parents=True, exist_ok=True)
+                run(['cp', '-a', '--reflink=auto', str(source) + '/.', destination])
+        uapi = PROJECT / self.c['kernel_set'] / 'uapi/usr/include'
+        run(['cp', '-a', str(uapi) + '/.', sdk / 'usr/include'])
+        c = json.loads((PROJECT / 'config.example.json').read_text())
+        c.update(cross_compile='', sysroot='/opt/vermeer-build-rootfs-files/' +
+                 str(sdk.relative_to(PROJECT)), build_dir='build/gentoo-image-bsp',
+                 output=self.c['bsp_bundle'], qt_host_path='/usr', common_flags=self.c['common_flags'])
+        c['components'] = [name for name in c['components'] if name != 'waydroid']
+        if 'usb' not in c['components']:
+            c['components'].append('usb')
+        config = self.work / 'bsp-config.json'
+        config.write_text(json.dumps(c, indent=2) + '\n')
+        self.chroot(['/usr/bin/python3', '/opt/vermeer-build-rootfs-files/scripts/build.py',
+                     '--config', '/opt/vermeer-build-rootfs-files/' + str(config.relative_to(PROJECT))])
+        private = PROJECT / self.c['private_hardware']
+        run([sys.executable, PROJECT / 'scripts/import-private.py', '--bundle', PROJECT / self.c['bsp_bundle'],
+             '--input', private, '--manifest', private / 'inputs.json'])
+
+    def finalize(self):
+        kernel = (PROJECT / self.c['kernel_set']).resolve()
+        release = (kernel / 'kernelrelease').read_text().strip()
+        config = (kernel / 'kernel.config').read_text().splitlines()
+        boot_drivers = ('BTRFS_FS', 'BLK_DEV_SD', 'SCSI_UFSHCD', 'SCSI_UFSHCD_PLATFORM',
+                        'SCSI_UFS_QCOM', 'PHY_QCOM_QMP_UFS', 'PINCTRL_SM8550',
+                        'REGULATOR_QCOM_RPMH', 'DEVTMPFS')
+        for driver in boot_drivers:
+            if 'CONFIG_' + driver + '=y' not in config:
+                raise ValueError('This initramfs requires the boot driver built in: ' + driver)
+        shutil.copytree(kernel / 'rootfs', self.root, dirs_exist_ok=True, symlinks=True)
+        boot = self.root / 'boot'
+        boot.mkdir(exist_ok=True)
+        for name in ('Image.gz', 'sm8550-xiaomi-vermeer.dtb'):
+            shutil.copy2(kernel / name, boot / name)
+        self.chroot(['/sbin/depmod', release])
+        self.chroot(['/usr/bin/env', 'DRACUT_NO_MKNOD=1', '/usr/bin/dracut', '--force',
+                     '--no-hostonly', '--no-hostonly-cmdline', '--no-kernel', '--add', 'btrfs',
+                     '--kver', release, '/boot/initramfs.img'])
+        self.initramfs_devices(boot / 'initramfs.img')
+        if not 0 < (boot / 'initramfs.img').stat().st_size <= 128 * 1024 * 1024:
+            raise ValueError('Initramfs must fit the U-Boot 128 MiB ramdisk buffer')
+        self.chroot(['/usr/bin/lsinitrd', '/boot/initramfs.img'], stdout=(self.work / 'lsinitrd.txt').open('w'))
+        if 'fs_uuid' not in self.state:
+            self.state['fs_uuid'] = {'root': str(uuid.uuid4()), 'home': str(uuid.uuid4()), 'boot': uuid.uuid4().hex[:8].upper()}
+            self.save()
+        ids = self.state['fs_uuid']
+        fat_uuid = ids['boot'][:4] + '-' + ids['boot'][4:]
+        self.write('/etc/fstab', f'''UUID={ids['root']} / btrfs noatime,compress=zstd:3,subvol=@ 0 0
+UUID={ids['home']} /home btrfs noatime,compress=zstd:3 0 0
+UUID={fat_uuid} /boot vfat umask=0077,noatime 0 2
+''')
+        self.write('/usr/local/libexec/vermeer-grow-filesystems', f'''#!/bin/sh
+set -eu
+test "$(findmnt -n -o FSTYPE /)" = btrfs
+test "$(findmnt -n -o FSTYPE /home)" = btrfs
+test "$(findmnt -n -o UUID /)" = {shlex.quote(ids['root'])}
+test "$(findmnt -n -o UUID /home)" = {shlex.quote(ids['home'])}
+btrfs filesystem resize max /
+btrfs filesystem resize max /home
+touch /var/lib/vermeer-firstboot/resized
+sync
+''', 0o755)
+        self.write('/etc/systemd/system/vermeer-grow-filesystems.service', '''[Unit]
+Description=Grow the installed Gentoo Btrfs filesystems
+After=local-fs.target
+RequiresMountsFor=/ /home
+ConditionPathExists=!/var/lib/vermeer-firstboot/resized
+[Service]
+Type=oneshot
+StateDirectory=vermeer-firstboot
+ExecStart=/usr/local/libexec/vermeer-grow-filesystems
+[Install]
+WantedBy=multi-user.target
+''')
+        home = self.work / 'home-tree'
+        home.mkdir(exist_ok=True)
+        user_home = self.root / 'home' / self.c['username']
+        if user_home.exists():
+            shutil.copytree(user_home, home / self.c['username'], dirs_exist_ok=True, symlinks=True)
+            shutil.rmtree(user_home)
+        os.chown(home / self.c['username'], self.c['uid'], self.c['uid'])
+        for path in home.rglob('*'):
+            os.chown(path, self.c['uid'], self.c['uid'], follow_symlinks=False)
+        self.chroot(['/usr/bin/systemd-sysusers'])
+        self.chroot(['/usr/bin/systemd-tmpfiles', '--create', '--exclude-prefix=/dev',
+                     '--exclude-prefix=/sys', '--exclude-prefix=/proc', '--exclude-prefix=/run'])
+        self.chroot(['/bin/chown', '-R', 'fastrpc:fastrpc', '/var/lib/hexagonrpcd'])
+        self.chroot(['/bin/systemctl', '--global', 'enable', 'vermeer-camera-compat.service', 'vermeer-audio-hotplug.path'])
+        self.chroot(['/bin/systemctl', '--global', 'enable', 'pipewire.socket', 'pipewire-pulse.socket', 'wireplumber.service'])
+        self.chroot(['/bin/systemctl', 'enable', 'vermeer-grow-filesystems.service'])
+        self.chroot(['/bin/systemctl', 'enable', 'vermeer-usb-serial.service', 'serial-getty@ttyGS0.service'])
+        if self.c.get('disable_modem', False):
+            self.chroot(['/bin/systemctl', 'mask', 'ModemManager.service'])
+        self.chroot(['/sbin/ldconfig'])
+        packages = sorted(str(item.relative_to(self.root / 'var/db/pkg'))
+                          for category in (self.root / 'var/db/pkg').iterdir() if category.is_dir()
+                          for item in category.iterdir() if item.is_dir())
+        (self.work / 'package-list.txt').write_text('\n'.join(packages) + '\n')
+        self.write('/usr/share/vermeer-build/build.json', json.dumps({
+            'stage3': {key: self.state['stage3'][key] for key in ('url', 'sha512')},
+            'sources': json.loads((PROJECT / 'sources.lock').read_text()),
+            'kernelrelease': release, 'common_flags': self.c['common_flags'],
+            'packages': packages, 'hardware_validation': 'NOT_TESTED_ON_GENTOO',
+        }, indent=2) + '\n')
+        self.write('/etc/machine-id', '')
+        for key in (self.root / 'etc/ssh').glob('ssh_host_*'):
+            key.unlink()
+        # Only unneeded temporary build files are removed, never Portage metadata/world.
+        for directory in ('var/tmp/portage', 'var/cache/distfiles'):
+            path = self.root / directory
+            if path.exists():
+                shutil.rmtree(path)
+            path.mkdir(parents=True)
+        self.state['kernelrelease'] = release
+
+    def initramfs_devices(self, image):
+        """Serialize early device nodes without mknod privileges on the PC."""
+        config = json.loads((self.work / 'kernel-config.json').read_text())
+        tool = PROJECT / config['build_dir'] / 'kernel-btrfs/usr/gen_init_cpio'
+        marker = self.work / 'early_cpio'
+        marker.write_text('1\n')
+        listing = self.work / 'initramfs-devices.list'
+        listing.write_text('dir /dev 0755 0 0\n'
+                           'nod /dev/console 0600 0 0 c 5 1\n'
+                           'nod /dev/null 0666 0 0 c 1 3\n'
+                           'nod /dev/kmsg 0600 0 0 c 1 11\n'
+                           'nod /dev/random 0666 0 0 c 1 8\n'
+                           'nod /dev/urandom 0666 0 0 c 1 9\n'
+                           'file /early_cpio ' + str(marker) + ' 0644 0 0\n')
+        temporary = image.with_suffix('.new')
+        with temporary.open('wb') as output:
+            run([tool, '-t', '0', listing], stdout=output)
+            with image.open('rb') as original:
+                shutil.copyfileobj(original, output)
+            output.flush()
+            os.fsync(output.fileno())
+        temporary.replace(image)
+
+    def images(self):
+        from importlib.util import module_from_spec, spec_from_file_location
+        spec = spec_from_file_location('vermeer_host_tools', PROJECT / 'scripts/fetch-host-tools.py')
+        host_tools = module_from_spec(spec)
+        spec.loader.exec_module(host_tools)
+        local_tools = host_tools.mtools()
+        os.environ['PATH'] = str(local_tools) + os.pathsep + os.environ.get('PATH', '')
+        for command in ('mkfs.btrfs', 'mkfs.vfat', 'mcopy', 'img2simg', 'fsck.fat', 'btrfs'):
+            if not shutil.which(command):
+                raise ValueError('Install host image tool before continuing: ' + command)
+        images = self.work / 'images'
+        if images.is_symlink():
+            raise ValueError('Image output directory must not be a symlink')
+        images.mkdir(exist_ok=True, mode=0o700)
+        for label in ('linux_boot', 'gentoo_root', 'gentoo_home'):
+            for suffix in ('.raw', '.img'):
+                output = images / (label + suffix)
+                if output.exists() or output.is_symlink():
+                    raise ValueError('Preserve/remove the previous image before retry: ' + str(output))
+        ids = self.state['fs_uuid']
+        raw = images / 'gentoo_root.raw'
+        home = images / 'gentoo_home.raw'
+        boot = images / 'linux_boot.raw'
+        for path, size in ((raw, self.c['root_image_mib']), (home, self.c['home_image_mib']), (boot, self.c['boot_mib'])):
+            if path.exists() or path.is_symlink():
+                raise ValueError('Preserve/remove the previous partial image before retry: ' + str(path))
+            with path.open('wb') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.truncate(int(size) * 1024 * 1024)
+        run(['mkfs.btrfs', '-K', '-U', ids['root'], '-L', 'gentoo_root',
+             '--rootdir', self.root.parent, '--subvol', 'default:@', '--compress', 'zstd:3', raw])
+        run(['mkfs.btrfs', '-K', '-U', ids['home'], '-L', 'gentoo_home', '--rootdir', self.work / 'home-tree', home])
+        run(['mkfs.vfat', '-F', '32', '-i', ids['boot'], '-n', 'LINUX_BOOT', boot])
+        boot_tree = self.work / 'boot-tree/EFI/vermeer/linux'
+        boot_tree.mkdir(parents=True, exist_ok=True)
+        for name in ('Image.gz', 'sm8550-xiaomi-vermeer.dtb', 'initramfs.img'):
+            shutil.copy2(self.root / 'boot' / name, boot_tree / name)
+        extra = self.c.get('linux_extra_args', 'earlycon clk_ignore_unused pd_ignore_unused plymouth.ignore-serial-consoles')
+        (boot_tree.parents[0] / 'boot.env').write_text(
+            'vermeer_config_version=2\nlinux_args=' + extra + ' console=ttyGS0 console=tty0 root=UUID=' + ids['root'] +
+            ' rootfstype=btrfs rootflags=subvol=@ rootwait rw\nlinux_kernel_sha256=' + hash_file(boot_tree / 'Image.gz') +
+            '\nlinux_dtb_sha256=' + hash_file(boot_tree / 'sm8550-xiaomi-vermeer.dtb') +
+            '\nlinux_initrd_sha256=' + hash_file(boot_tree / 'initramfs.img') + '\n')
+        run(['mcopy', '-i', boot, '-s', str(boot_tree.parents[2] / 'EFI'), '::/'])
+        run(['btrfs', 'check', '--readonly', raw])
+        run(['btrfs', 'check', '--readonly', home])
+        run(['fsck.fat', '-n', boot])
+        expected = ((raw, ids['root']), (home, ids['home']),
+                    (boot, ids['boot'][:4] + '-' + ids['boot'][4:]))
+        for path, identifier in expected:
+            actual = subprocess.check_output(['blkid', '-p', '-s', 'UUID', '-o', 'value', str(path)], text=True).strip()
+            if actual != identifier:
+                raise ValueError('Image UUID differs from the target fstab: ' + str(path))
+        results = {}
+        for source, label in ((boot, 'linux_boot'), (raw, 'gentoo_root'), (home, 'gentoo_home')):
+            destination = images / (label + '.img')
+            if destination.exists() or destination.is_symlink():
+                raise ValueError('Refusing to overwrite an image: ' + str(destination))
+            run(['img2simg', source, destination, '4096'])
+            destination.chmod(0o600)
+            with destination.open('rb') as stream:
+                os.fsync(stream.fileno())
+            results[label] = {'file': destination.name, 'expanded_bytes': source.stat().st_size,
+                              'sparse_bytes': destination.stat().st_size, 'sha256': hash_file(destination)}
+        (images / 'manifest.json').write_text(json.dumps({'images': results, 'fs_uuid': ids,
+            'kernelrelease': self.state['kernelrelease'], 'format': 'Android sparse v1',
+            'sources': json.loads((PROJECT / 'sources.lock').read_text()),
+            'stage3': {key: self.state['stage3'][key] for key in ('url', 'sha512')},
+            'phone_boot_test': 'NOT_TESTED'}, indent=2) + '\n')
+        (images / 'SHA256SUMS').write_text(''.join(v['sha256'] + '  ' + v['file'] + '\n' for v in results.values()))
+        print('Images created:', images, '\nNo device was flashed.')
+
+    def uboot(self):
+        config = self.work / 'kernel-config.json'
+        run([sys.executable, PROJECT / 'scripts/build-uboot.py', '--config', config])
+
+
+def namespace_setup(work):
+    run(['mount', '--make-rprivate', '/'])
+    directory = work / 'binfmt'
+    directory.mkdir(exist_ok=True)
+    run(['mount', '-t', 'binfmt_misc', 'binfmt_misc', directory])
+    qemu = PROJECT / 'build/host-tools/qemu-aarch64'
+    if not qemu.is_file():
+        raise ValueError('Run scripts/fetch-host-tools.py first')
+    magic = r'\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00'
+    mask = r'\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff'
+    (directory / 'register').write_text(':vermeer-aarch64:M::' + magic + ':' + mask + ':' + str(qemu) + ':F\n')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('phase', choices=['plan', 'status', 'probe', 'shell', 'all', *PHASES])
+    local = PROJECT / 'config.gentoo-image.local.json'
+    p.add_argument('--config', type=Path, default=local if local.exists() else PROJECT / 'gentoo-image.example.json')
+    p.add_argument('--redo', action='store_true')
+    p.add_argument('--inside-namespace', action='store_true', help=argparse.SUPPRESS)
+    a = p.parse_args()
+    config = json.loads(a.config.read_text())
+    if a.phase == 'plan':
+        print((PROJECT / 'BUILD-PLAN.md').read_text()); return
+    b = Gentoo(config)
+    if a.phase == 'status':
+        print(json.dumps(b.state, indent=2)); return
+    if a.phase == 'all' and not a.inside_namespace:
+        logs = b.work / 'logs'
+        logs.mkdir(exist_ok=True)
+        for phase in PHASES:
+            if phase in b.state['completed'] and not a.redo:
+                continue
+            log = logs / (time.strftime('%Y%m%d-%H%M%S') + '-' + phase + '.log')
+            command = [sys.executable, str(Path(__file__).resolve()), phase,
+                       '--config', str(a.config.resolve())]
+            if a.redo:
+                command.append('--redo')
+            print('Phase:', phase, 'Log:', log, flush=True)
+            with log.open('wb') as stream:
+                process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                for line in process.stdout:
+                    stream.write(line)
+                    stream.flush()
+                    sys.stdout.buffer.write(line)
+                    sys.stdout.buffer.flush()
+                result = process.wait()
+            if result:
+                raise SystemExit(result)
+            b.state = json.loads(b.state_file.read_text())
+        return
+    if not a.inside_namespace:
+        lock = (b.work / 'build.lock').open('a')
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Another build or shell is using this work_dir; check its log first')
+    if a.phase != 'fetch' and not a.inside_namespace:
+        run([sys.executable, PROJECT / 'scripts/fetch-host-tools.py'])
+        command = ['unshare', '--mount', '--pid', '--uts', '--ipc', '--fork', '--kill-child', '--propagation', 'private', '--user']
+        if os.geteuid() != 0:
+            command += ['--map-auto', '--map-root-user']
+        else:
+            command += ['--map-users=0:0:65536', '--map-groups=0:0:65536']
+        command += [sys.executable, str(Path(__file__).resolve()), a.phase, '--config', str(a.config.resolve()), '--inside-namespace']
+        if a.redo:
+            command.append('--redo')
+        raise SystemExit(subprocess.run(command).returncode)
+    if a.inside_namespace:
+        namespace_setup(b.work)
+    if a.phase == 'shell':
+        b.chroot(['/bin/bash', '-l']); return
+    if a.phase == 'probe':
+        b.chroot(['/bin/bash', '-euc', 'uname -m\ngcc -dumpmachine\nid\n'
+                  "python3 -c 'import pty,termios,os; a,b=pty.openpty(); termios.tcgetattr(b); os.fchown(b,250,250); os.close(a); os.close(b); print(\"PTY and Portage ownership: PASS\")'\n"])
+        return
+    selected = PHASES if a.phase == 'all' else [a.phase]
+    for phase in selected:
+        if phase in b.state['completed'] and not a.redo:
+            print('Completed, skipping:', phase); continue
+        position = PHASES.index(phase)
+        if any(previous not in b.state['completed'] for previous in PHASES[:position]):
+            raise ValueError('Complete the earlier phases first: ' + ', '.join(PHASES[:position]))
+        if a.redo:
+            # Later results were produced from the old input. Keep their files
+            # for review, but never report those checkpoints as current.
+            b.state['completed'] = [item for item in b.state['completed'] if PHASES.index(item) < position]
+            b.save()
+        getattr(b, phase)()
+        if phase not in b.state['completed']:
+            b.state['completed'].append(phase)
+        b.save()
+        print('Checkpoint:', phase, flush=True)
+
+
+if __name__ == '__main__':
+    main()

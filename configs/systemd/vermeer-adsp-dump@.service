@@ -1,0 +1,13 @@
+[Unit]
+Description=Capture ADSP diagnostic dump %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/vermeer-adsp-dump %i
+TimeoutStartSec=45
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vermeer-diagnostics /sys/devices/virtual/devcoredump
+ProtectHome=yes
+PrivateTmp=yes

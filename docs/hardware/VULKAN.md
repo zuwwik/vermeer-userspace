@@ -1,0 +1,30 @@
+# Vulkan
+
+## Устройство и зависимости
+
+Turnip — Mesa Vulkan-драйвер Adreno; он не является Iris видеодекодером.
+
+media-libs/mesa[vulkan] с freedreno, Vulkan loader/tools. Android использует свой image Mesa; нативные musl/glibc .so нельзя положить в Android vendor.
+
+Версии исходников: [sources.lock](../../sources.lock), сборочные зависимости —
+[DEPENDENCIES](../build/DEPENDENCIES.md), фактические файлы —
+[FILE_MANIFEST](../reference/FILE_MANIFEST.md). Конфигурация ядра:
+[vermeer-stable.config](../../configs/kernel/vermeer-stable.config).
+
+## Проверка и диагностика
+
+```sh
+vulkaninfo --summary
+ls /usr/share/vulkan/icd.d
+```
+
+Проверьте фактическое физическое устройство и отсутствие forced lavapipe ICD environment. Успешный vulkaninfo не доказывает плавность браузера/аппаратный video decode.
+
+## Отключение и возврат
+
+Уберите только локальные VK_ICD_FILENAMES/VK_DRIVER_FILES overrides и вернитесь к package defaults. Не удаляйте все ICD файлы из дистрибутива.
+
+Для удаления файлов BSP используйте пакетный менеджер либо
+[проверяемый откат](../build/INSTALLATION.md). Не переносите musl ELF в glibc.
+Состояние Nura и ещё не проверенной Gentoo разделено в
+[таблице поддержки](../reference/HARDWARE_STATUS.md).

@@ -1,0 +1,44 @@
+[
+  {
+    "device": "/dev/video42",
+    "name": "Vermeer Front",
+    "source": "libcamera_input._base_soc_0_cci_ac17000_i2c-bus_0_camera_10",
+    "size": [
+      768,
+      1024
+    ],
+    "input_size": [
+      2296,
+      1728
+    ],
+    "mirror": false
+  },
+  {
+    "device": "/dev/video43",
+    "name": "Vermeer Main",
+    "source": "libcamera_input._base_soc_0_cci_ac15000_i2c-bus_0_camera_10",
+    "size": [
+      768,
+      1024
+    ],
+    "input_size": [
+      2040,
+      1536
+    ],
+    "mirror": false
+  },
+  {
+    "device": "/dev/video44",
+    "name": "Vermeer Wide",
+    "source": "libcamera_input._base_soc_0_cci_ac15000_i2c-bus_1_camera_1a",
+    "size": [
+      768,
+      1024
+    ],
+    "input_size": [
+      1632,
+      1232
+    ],
+    "mirror": false
+  }
+]

@@ -1,0 +1,4 @@
+# Capture once on failure; there is no polling or background recovery loop.
+ACTION=="add", SUBSYSTEM=="devcoredump", TAG+="systemd", ENV{SYSTEMD_WANTS}+="vermeer-adsp-dump@%k.service"
+# Enable the non-blocking remoteproc dump mechanism for ADSP only.
+ACTION=="add", SUBSYSTEM=="remoteproc", ATTR{name}=="adsp", ATTR{coredump}="enabled"

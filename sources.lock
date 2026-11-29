@@ -1,0 +1,100 @@
+{
+  "vermeer-userspace": {
+    "url": "https://github.com/zuwwik/vermeer-userspace.git",
+    "revision": "6eee3521d61397d8cd247ad5b1e349aa324718da"
+  },
+  "vermeer-camera": {
+    "url": "https://github.com/zuwwik/vermeer-camera.git",
+    "revision": "11c9183782726c812f5961f6bd4ab97b7ce6b6fe"
+  },
+  "vermeer-libcamera": {
+    "url": "https://github.com/zuwwik/vermeer-libcamera.git",
+    "revision": "484458a7ceaf2762e5af41db59ecc7fd744798cc"
+  },
+  "vermeer-audio": {
+    "url": "https://github.com/zuwwik/vermeer-audio.git",
+    "revision": "6d094067655d44c1962d1528585c4fcd5b7936d1"
+  },
+  "vermeer-fingerprint": {
+    "url": "https://github.com/zuwwik/vermeer-fingerprint.git",
+    "revision": "c33b7939be7f354b60aeec9081505f39cd849fe6"
+  },
+  "vermeer-libfprint": {
+    "url": "https://github.com/zuwwik/vermeer-libfprint.git",
+    "revision": "406a273bde552d976581c1123a489f63e5fe75f9"
+  },
+  "vermeer-qtee-supplicant": {
+    "url": "https://github.com/zuwwik/vermeer-qtee-supplicant.git",
+    "revision": "4516ceb3cb721eeffc54dd1d5fb467ab3a2b6b1b"
+  },
+  "kernel": {
+    "url": "https://github.com/zuwwik/vermeer-mainline.git",
+    "revision": "f799d37436d7c40bd838d65224d9b0b55a8f9d25"
+  },
+  "u-boot": {
+    "url": "https://github.com/zuwwik/vermeer-u-boot.git",
+    "revision": "03e3efdf218fb65d6092005866e1e8467bbcdff9"
+  },
+  "hexagonrpc": {
+    "url": "https://github.com/linux-msm/hexagonrpc.git",
+    "revision": "da7a3742ab8d5273a281b70ee11f16fb2cb6a690",
+    "patch": "patches/hexagonrpc-0.5-vermeer-registry.patch"
+  },
+  "libssc": {
+    "url": "https://codeberg.org/DylanVanAssche/libssc.git",
+    "revision": "033e2a32095c024d6dbdfb1d4ae1db4a94be32f1"
+  },
+  "iio-sensor-proxy": {
+    "url": "https://gitlab.freedesktop.org/hadess/iio-sensor-proxy.git",
+    "revision": "0085ddf8ecb173a1c5fcf2344aa40e561125354f",
+    "patch": "patches/iio-sensor-proxy-3.9-initial-claims.patch"
+  },
+  "qcom-va-driver": {
+    "url": "https://github.com/radxa-pkg/qcom-va-driver.git",
+    "revision": "0980a1decf26d34c9aa71cd0a4a0d25703a7a17f",
+    "version": "1.1.1",
+    "apk_version": "1.1.1_git20261115-r1"
+  },
+  "libqcomtee": {
+    "url": "https://github.com/quic/quic-teec.git",
+    "revision": "736419e25a2036aac3292a10a93e394a90750ca3"
+  },
+  "QCBOR": {
+    "url": "https://github.com/laurencelundblade/QCBOR.git",
+    "revision": "d80c5c3f6ed0235993b7f4ca6528ee3c0c5d29d5"
+  },
+  "pipewire": {
+    "url": "https://github.com/PipeWire/pipewire.git",
+    "revision": "4287f31510771fc999f8a58a024c81ca10b8d55f",
+    "version": "1.6.11",
+    "libcamera_abi": "0.7.2"
+  },
+  "audioreach-topology": {
+    "url": "https://github.com/linux-msm/audioreach-topology.git",
+    "revision": "d6bb205aca5f4b8fa6b2f44cf8b5f6a081cbf037"
+  },
+  "audioreach-graphservices": {
+    "url": "https://github.com/AudioReach/audioreach-graphservices.git",
+    "revision": "76d04ffb30caa1fe609b94f9f6081210cb962fc1"
+  },
+  "libgbinder": {
+    "url": "https://github.com/mer-hybris/libgbinder.git",
+    "revision": "770f4ce2a5aca0bcaf4df2ba58e21fa30e74b1bc",
+    "version": "1.1.54"
+  },
+  "libglibutil": {
+    "url": "https://github.com/sailfishos/libglibutil.git",
+    "revision": "fa82adf84ba308626c4389c6e5b95bb4c12ce1d6",
+    "version": "1.0.83"
+  },
+  "v4l2loopback": {
+    "url": "https://github.com/umlaeute/v4l2loopback.git",
+    "revision": "0f9ee86760b7f2bea174b7e3e7a1d38845da0ab4",
+    "version": "0.15.4",
+    "patches": []
+  },
+  "mkbootimg": {
+    "url": "https://android.googlesource.com/platform/system/tools/mkbootimg",
+    "revision": "d2bb0af5ba6d3198a3e99529c97eda1be0b5a093"
+  }
+}

@@ -1,0 +1,11 @@
+/audit/
+/build/
+/output/
+/sources/
+/private/
+__pycache__/
+*.pyc
+*.log
+config.json
+config.*.local.json
+/.obsidian/workspace.json

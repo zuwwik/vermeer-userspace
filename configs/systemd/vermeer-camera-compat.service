@@ -1,0 +1,23 @@
+[Unit]
+Description=On-demand Vermeer compatibility cameras
+After=pipewire.service wireplumber.service
+Requires=pipewire.service
+PartOf=graphical-session.target
+ConditionPathExists=/dev/video42
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=25
+ExecStart=/usr/local/bin/vermeer-camera-compat
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

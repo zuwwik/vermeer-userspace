@@ -1,0 +1,25 @@
+{
+  "arch": "aarch64",
+  "libc": "glibc",
+  "init": "systemd",
+  "distro": "gentoo",
+  "cross_compile": "aarch64-unknown-linux-gnu-",
+  "sysroot": "/opt/vermeer-sdk/glibc",
+  "libdir": "lib64",
+  "jobs": 4,
+  "components": [
+    "haptics",
+    "controls",
+    "kde-controls",
+    "audio",
+    "sensors",
+    "camera",
+    "fingerprint",
+    "fingerprint-ui",
+    "vaapi",
+    "waydroid"
+  ],
+  "source_dir": "sources",
+  "build_dir": "build/glibc-systemd",
+  "output": "output/glibc-systemd"
+}

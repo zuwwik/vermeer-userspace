@@ -1,0 +1,7 @@
+[
+  {
+    "source": "aw882xx_acf.bin",
+    "destination": "lib/firmware/qcom/sm8550/aw882xx_acf.bin",
+    "sha256": "REPLACE_WITH_SHA256_OF_YOUR_OWN_VERIFIED_FILE"
+  }
+]
