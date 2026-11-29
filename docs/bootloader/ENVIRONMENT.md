@@ -1,20 +1,30 @@
 # ESP и env whitelist
 
-Текущий ESP: label esp, /EFI/vermeer/boot.env. Формат:
+Работающая Nura использует GPT name `esp` и `/EFI/vermeer/boot.env` version1:
+Image.gz, полный Linux DTB и их SHA256. Она загружается без initramfs.
+
+Новый сборщик Gentoo создаёт version2 для U-Boot03e3efdf, закреплённого в
+sources.lock. Пример структуры (UUID и хеши ниже — placeholders):
 
 ```text
-vermeer_config_version=1
-linux_args=console=ttyGS0 console=tty0 root=/dev/sda31 rootwait rw
+vermeer_config_version=2
+linux_args=earlycon clk_ignore_unused pd_ignore_unused plymouth.ignore-serial-consoles console=ttyGS0 console=tty0 root=UUID=ROOT_FS_UUID rootfstype=btrfs rootflags=subvol=@ rootwait rw
 linux_kernel_sha256=SHA256_OF_IMAGE_GZ
 linux_dtb_sha256=SHA256_OF_LINUX_DTB
+linux_initrd_sha256=SHA256_OF_INITRAMFS
 ```
 
-Указанные хеши — placeholders; замените выводом sha256sum. Путь к payload:
-/EFI/vermeer/linux/Image.gz и sm8550-xiaomi-vermeer.dtb.
-Эталонная cmdline может дополнительно содержать earlycon/clk_ignore_unused/
-pd_ignore_unused; сохраняйте проверенную строку до отдельного PM теста изменений.
-Эти workaround параметры не надо считать оптимальным энергопрофилем навсегда.
+Не копируйте placeholders: images записывает реальные значения из созданной ФС
+и SHA256 payload. Файлы лежат в `/EFI/vermeer/linux/`: `Image.gz`,
+`sm8550-xiaomi-vermeer.dtb`, `initramfs.img`. Размер initramfs ограничен128MiB.
+Сохраняется **его** filesize до booti, независимо от последующих чтений.
 
-Version1 импортирует только перечисленные поля, не произвольный env script.
-Initrd отсутствует. Для нового меню требуется явная новая версия loader/config,
-как описано в BOOT_MENU, а не скрытая подмена существующего файла.
+Whitelist включает только version, linux_args и три хеша; произвольный env script
+с ESP не импортируется. Version1 остаётся поддержанной без initrd.
+Обновление одного boot.env не добавляет initrd старому прошитому loader.
+[Меню и версии](BOOT_MENU.md), [сборка](BUILD.md).
+
+Рабочие earlycon/clk_ignore_unused/pd_ignore_unused параметры сохранены для первой
+Gentoo. Их изменения проверяйте отдельно от замены rootfs; они не объявляются
+окончательным оптимальным энергопрофилем. GPT name `esp` и label FAT32 `LINUX_BOOT`
+не являются взаимозаменяемыми именами.
