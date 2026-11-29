@@ -98,4 +98,3 @@ int get_local_camera_metadata_tag_type_vendor_id(uint32_t tag,
 #endif
 
 #endif /* SYSTEM_MEDIA_PRIVATE_INCLUDE_CAMERA_METADATA_HIDDEN_H */
-
