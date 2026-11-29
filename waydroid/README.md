@@ -127,11 +127,13 @@ container. From the repository root:
 
 ```sh
 sha256sum -c waydroid/SHA256SUMS
-cp -a waydroid/codec2/overlay/. /var/lib/waydroid/overlay/
+python3 waydroid/install-codec2.py --dry-run
+python3 waydroid/install-codec2.py
 ```
 
-Merge `codec2.properties` into `[properties]` in `waydroid.cfg` and the generated
-`waydroid_base.prop`. Preserve the other settings, camera and sensor bridges,
+The installer validates hashes and ELF bounds, updates both property files, and
+uses fsync plus atomic replacement for each file. It requires a stopped container
+and saves rollback data under `/var/backups/vermeer-codec2-*`. Preserve the camera and sensor bridges,
 and the native MSM gralloc above. Restart the container and user session.
 Do not replace a library while a process has it mapped. To roll back, stop the
 session and container, restore the previous versions of these files and
