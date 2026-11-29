@@ -1,0 +1,8 @@
+--- a/etc/pam.d/sshd
++++ b/etc/pam.d/sshd
+@@ -4,4 +4,4 @@
+ account   include   base-account
+ password  include   base-password
+ session   include   base-session
+--session optional pam_systemd.so inhibit=sleep
++-session optional pam_systemd.so

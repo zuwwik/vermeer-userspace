@@ -41,3 +41,21 @@ for two deleted `controlC0` descriptors retained by WirePlumber, so ADSP's
 GLINK removal cannot finish. Releasing those descriptors allowed recovery
 to finish without a phone reboot. This is separate from the initial closed
 DSP firmware exception, whose source remains unproven.
+
+## Suspend during SSH access
+
+The Nura SSH PAM profile explicitly included `pam_systemd.so inhibit=sleep`.
+Every SSH session then held a blocking sleep inhibitor, preventing the desktop
+Sleep action while remote diagnostics were connected. The kernel can support
+deep suspend even when the desktop request is blocked this way.
+
+`../rootfs/sshd-suspend.patch` removes only this option and keeps the PAM module
+and authentication/session stack. Back up `/etc/pam.d/sshd`, review the patch,
+and apply it only if that exact Nura-specific line is present. Ordinary Gentoo
+PAM profiles do not need to be replaced. The change affects new SSH sessions;
+existing sessions release their inhibitor when they disconnect. No sshd restart
+is needed.
+
+Check with `systemd-inhibit --list` and `loginctl`/logind's `CanSuspend` method.
+RTC-assisted suspend/resume is a separate kernel test; setting an alarm does
+not prove that the desktop action reached the suspend service.
