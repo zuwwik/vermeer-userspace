@@ -1,0 +1,8 @@
+repository=https://github.com/waydroid/android_external_minigbm.git
+revision=e5a7769a4892cd1b6c61c56a8bedfc9b93584704
+backend=MSM
+android_api=33
+android_ndk=25.2.9519653
+android_headers=VNDK-33-arm64
+compressed_nv12=disabled
+dmabuf_system_heap=disabled

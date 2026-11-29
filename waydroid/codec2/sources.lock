@@ -1,0 +1,24 @@
+{
+  "android_tag": "android-13.0.0_r75",
+  "v4l2_codec2": {
+    "url": "https://android.googlesource.com/platform/external/v4l2_codec2",
+    "revision": "6cf3be6acb0e321459172ec12824f448e1c14b9e"
+  },
+  "frameworks_av": {
+    "url": "https://android.googlesource.com/platform/frameworks/av",
+    "revision": "c6187c5dbdbbd0c9c760000b3143926e07b09452"
+  },
+  "libchrome": {
+    "url": "https://android.googlesource.com/platform/external/libchrome",
+    "revision": "8e5f454713fd4d6dfed8975c024a6629a2e859d4"
+  },
+  "support_libraries": {
+    "url": "https://github.com/tpmullan/steam-frame-android",
+    "revision": "b4188a7225f370d18d9190af540c55a7324b14e2",
+    "archive": "hwdec/wgapps-hwdec.tar.xz",
+    "sha256": "10bccc4d2df3a308a5a431d84dc93812bccdeba442c8ae68d2accb734e1785a6"
+  },
+  "kernel_fix": "https://github.com/zuwwik/vermeer-mainline/commit/9ae5fecb0",
+  "ndk": "25.2.9519653",
+  "target": "aarch64-linux-android33"
+}

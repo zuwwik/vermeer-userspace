@@ -1,0 +1,9 @@
+table inet filter {
+    chain input {
+        iifname "waydroid0" udp dport { 53, 67 } counter accept comment "Waydroid DNS and DHCP"
+        iifname "waydroid0" tcp dport 53 counter accept comment "Waydroid DNS"
+    }
+    chain forward {
+        iifname "waydroid0" ip saddr 192.168.240.0/24 counter accept comment "Waydroid outgoing IPv4"
+    }
+}

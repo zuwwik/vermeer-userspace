@@ -1,0 +1,3 @@
+# Keep buffer layouts linear until Adreno 740 UBWC allocation is validated.
+on early-init
+    export MINIGBM_DEBUG nocompression
