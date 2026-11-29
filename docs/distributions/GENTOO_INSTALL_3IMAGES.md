@@ -192,6 +192,10 @@ SSC/libssc/proxy, UCM/topology, haptics, Iris VAAPI, power/udev helpers. Пол�
 UUID/fstab, fastrpc state permissions, user camera/audio units, первое расширение
 Btrfs. В Home идёт только новый домашний каталог аккаунта; настройки из Nura
 не переносятся. Machine-id и host SSH keys генерируются заново при загрузке.
+После ldconfig проверяются реальные runtime-зависимости BSP через target ldd;
+пропавшая библиотека останавливает финализацию. Это проверка ABI/поиска библиотек,
+не проверка аппаратуры на ПК. Перечень установленных пакетов сохраняется в
+рабочем каталоге и `/usr/share/vermeer-build/build.json` вместе с source pins.
 Временные Portage build/cache файлы очищаются, база Portage/world сохраняется.
 
 Новая ветка U-Boot `vermeer-gentoo-images` добавляет ESP config version2:

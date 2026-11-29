@@ -436,6 +436,22 @@ WantedBy=multi-user.target
         if self.c.get('disable_modem', False):
             self.chroot(['/bin/systemctl', 'mask', 'ModemManager.service'])
         self.chroot(['/sbin/ldconfig'])
+        dependencies = json.loads((PROJECT / self.c['bsp_bundle'] / 'dependencies.json').read_text())
+        libraries = ['/' + name for name, needed in dependencies.items() if needed and
+                     not name.startswith('usr/local/share/vermeer-waydroid/')]
+        self.chroot(['/usr/bin/python3', '-c', r'''
+import subprocess, sys
+failed = []
+for name in sys.argv[1:]:
+    result = subprocess.run(['ldd', name], capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    if result.returncode or 'not found' in output:
+        failed.append(name)
+        print(name, output, sep='\n', file=sys.stderr)
+if failed:
+    raise SystemExit('Unresolved BSP runtime dependencies: ' + ', '.join(failed))
+print('BSP runtime library resolution: PASS')
+''', *libraries])
         packages = sorted(str(item.relative_to(self.root / 'var/db/pkg'))
                           for category in (self.root / 'var/db/pkg').iterdir() if category.is_dir()
                           for item in category.iterdir() if item.is_dir())
