@@ -66,7 +66,8 @@ def main():
     shutil.copy2(out / '.config', dist / 'kernel.config')
     (dist / 'kernelrelease').write_text(release + '\n')
     hashes = {str(x.relative_to(dist)): hashlib.sha256(x.read_bytes()).hexdigest()
-              for x in sorted(dist.rglob('*')) if x.is_file() and not x.is_symlink()}
+              for x in sorted(dist.rglob('*'))
+              if x.is_file() and not x.is_symlink() and x != dist / 'manifest.json'}
     (dist / 'manifest.json').write_text(json.dumps({'revision': b.lock['kernel']['revision'],
         'kernelrelease': release, 'modem_disabled': a.disable_modem, 'btrfs': a.btrfs, 'files': hashes}, indent=2) + '\n')
     print('Kernel set:', dist)
