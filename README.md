@@ -19,6 +19,10 @@ bounded startup retry, initial desktop sensor claims and SSC error recovery.
 Sensor polling transitions are serialized across nested GLib dispatch, including
 client disconnects and device removal during a pending SSC operation. The proxy
 also restarts on failure without restarting ADSP.
+Sensor availability changes are broadcast even to observers without a claim.
+This lets KDE discover sensors after an ADSP restart when its first query
+arrives before SSC discovery completes. Readings remain restricted to the
+clients that claimed the corresponding sensor.
 The desktop uses the rear ALS and an accelerometer matrix of
 `-1,0,0;0,-1,0;0,0,1`. Accelerometer, gyro, compass/magnetometer, light and
 proximity work. Front under-display ALS compensation is not implemented;
@@ -28,6 +32,8 @@ Android lists no barometer or Hall sensor on this unit.
 python3 fetch-sources.py
 python3 build-sensors.py
 python3 sensors/test-ssc-polling.py downloads/iio-sensor-proxy/src
+python3 sensors/test-ssc-recovery.py downloads/iio-sensor-proxy/src
+python3 sensors/test-ssc-availability.py downloads/iio-sensor-proxy/src/iio-sensor-proxy.c
 ```
 
 Build natively on the aarch64 phone with Meson, Ninja, C compiler, pkg-config,

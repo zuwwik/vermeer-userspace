@@ -1,3 +1,85 @@
+diff --git a/src/drivers.h b/src/drivers.h
+index 5e0347c..ccf152b 100644
+--- a/src/drivers.h
++++ b/src/drivers.h
+@@ -71,6 +71,13 @@ struct SensorDevice {
+ 	/* Callback function and data as pass to driver_open() */
+ 	ReadingsUpdateFunc   callback_func;
+ 	gpointer             user_data;
++
++	/* SSC synchronous calls iterate the main context. Serialize transitions
++	 * when another client claims/releases the sensor from that nested loop.
++	 */
++	gboolean             polling_busy;
++	gboolean             polling_requested;
++	gboolean             close_pending;
+ };
+ 
+ static inline gboolean
+@@ -120,6 +127,16 @@ driver_open (SensorDriver       *driver,
+ 	return sensor_device;
+ }
+ 
++static inline void
++driver_finish_close (SensorDevice *sensor_device)
++{
++	SensorDriver *driver = sensor_device->drv;
++
++	g_clear_pointer (&sensor_device->name, g_free);
++	g_return_if_fail (driver->close);
++	driver->close (sensor_device);
++}
++
+ static inline void
+ driver_set_polling (SensorDevice *sensor_device,
+ 		    gboolean      state)
+@@ -130,23 +147,38 @@ driver_set_polling (SensorDevice *sensor_device,
+ 	driver = sensor_device->drv;
+ 	g_return_if_fail (driver);
+ 
+-	if (!driver->set_polling)
++	if (!driver->set_polling) {
++		if (sensor_device->close_pending)
++			driver_finish_close (sensor_device);
+ 		return;
++	}
+ 
+-	driver->set_polling (sensor_device, state);
++	if (sensor_device->close_pending)
++		state = FALSE;
++	sensor_device->polling_requested = state;
++	if (sensor_device->polling_busy)
++		return;
++
++	sensor_device->polling_busy = TRUE;
++	do {
++		state = sensor_device->polling_requested;
++		driver->set_polling (sensor_device, state);
++	} while (state != sensor_device->polling_requested);
++	sensor_device->polling_busy = FALSE;
++
++	if (sensor_device->close_pending)
++		driver_finish_close (sensor_device);
+ }
+ 
+ static inline void
+ driver_close (SensorDevice *sensor_device)
+ {
+-	SensorDriver *driver;
+-
+ 	g_return_if_fail (sensor_device);
++	g_return_if_fail (sensor_device->drv);
++
++	/* Defer destruction if hot-unplug is dispatched inside an SSC call. */
++	sensor_device->close_pending = TRUE;
+ 	driver_set_polling (sensor_device, FALSE);
+-	g_clear_pointer (&sensor_device->name, g_free);
+-	driver = sensor_device->drv;
+-	g_return_if_fail (driver->close);
+-	driver->close (sensor_device);
+ }
+ 
+ extern SensorDriver iio_buffer_accel;
 diff --git a/src/drv-ssc-accel.c b/src/drv-ssc-accel.c
 index 4130657..52a7d83 100644
 --- a/src/drv-ssc-accel.c
@@ -264,10 +346,86 @@ index fbb4482..8a02f8a 100644
  	g_clear_pointer (&sensor_device->priv, g_free);
  	g_free (sensor_device);
 diff --git a/src/iio-sensor-proxy.c b/src/iio-sensor-proxy.c
-index 9c7e8cd..8698747 100644
+index 9c7e8cd..9e69acb 100644
 --- a/src/iio-sensor-proxy.c
 +++ b/src/iio-sensor-proxy.c
-@@ -522,7 +522,7 @@ handle_generic_method_call (SensorData            *data,
+@@ -240,7 +240,10 @@ send_dbus_event_for_client (SensorData     *data,
+ 	GVariantBuilder props_builder;
+ 	GVariant *props_changed = NULL;
+ 
+-	g_return_if_fail (destination_bus_name != NULL);
++	/* Availability is public; readings still require a sensor claim. */
++	if (destination_bus_name == NULL)
++		mask &= PROP_HAS_ACCELEROMETER | PROP_HAS_AMBIENT_LIGHT |
++		        PROP_HAS_COMPASS | PROP_HAS_PROXIMITY;
+ 
+ 	g_variant_builder_init (&props_builder, G_VARIANT_TYPE ("a{sv}"));
+ 
+@@ -252,10 +255,10 @@ send_dbus_event_for_client (SensorData     *data,
+ 				       g_variant_new_boolean (has_accel));
+ 
+ 		/* Send the orientation when the device appears */
+-		if (has_accel) {
++		if (has_accel && destination_bus_name != NULL) {
+ 			mask |= PROP_ACCELEROMETER_ORIENTATION;
+ 			mask |= PROP_ACCELEROMETER_TILT;
+-                } else {
++                } else if (!has_accel) {
+ 			data->previous_orientation = ORIENTATION_UNDEFINED;
+ 			data->previous_tilt = TILT_UNDEFINED;
+ 		}
+@@ -279,7 +282,7 @@ send_dbus_event_for_client (SensorData     *data,
+ 				       g_variant_new_boolean (has_als));
+ 
+ 		/* Send the light level when the device appears */
+-		if (has_als)
++		if (has_als && destination_bus_name != NULL)
+ 			mask |= PROP_LIGHT_LEVEL;
+ 	}
+ 
+@@ -298,7 +301,7 @@ send_dbus_event_for_client (SensorData     *data,
+ 				       g_variant_new_boolean (has_compass));
+ 
+ 		/* Send the heading when the device appears */
+-		if (has_compass)
++		if (has_compass && destination_bus_name != NULL)
+ 			mask |= PROP_COMPASS_HEADING;
+ 	}
+ 
+@@ -315,7 +318,7 @@ send_dbus_event_for_client (SensorData     *data,
+ 				       g_variant_new_boolean (has_proximity));
+ 
+ 		/* Send proximity information when the device appears */
+-		if (has_proximity)
++		if (has_proximity && destination_bus_name != NULL)
+ 			mask |= PROP_PROXIMITY_NEAR;
+ 	}
+ 
+@@ -349,6 +352,15 @@ send_dbus_event (SensorData     *data,
+ 	g_assert (data->connection);
+ 	g_assert ((mask & PROP_ALL) == 0 || (mask & PROP_ALL_COMPASS) == 0);
+ 
++	/* A compositor can query availability before nested SSC discovery
++	 * completes. It will not claim an unavailable sensor, so notify all
++	 * observers when capabilities change, including those without claims. */
++	PropertiesMask availability = mask & (PROP_HAS_ACCELEROMETER |
++	                                    PROP_HAS_AMBIENT_LIGHT |
++	                                    PROP_HAS_COMPASS | PROP_HAS_PROXIMITY);
++	if (availability)
++		send_dbus_event_for_client (data, NULL, availability);
++
+ 	/* Make a list of the events each client for each sensor
+ 	 * is interested in */
+ 	ht = g_hash_table_new (g_str_hash, g_str_equal);
+@@ -365,6 +377,7 @@ send_dbus_event (SensorData     *data,
+ 			m |= new_mask;
+ 			g_hash_table_insert (ht, l->data, GUINT_TO_POINTER (m));
+ 		}
++		g_list_free (clients);
+ 	}
+ 
+ 	g_hash_table_iter_init (&iter, ht);
+@@ -522,7 +535,7 @@ handle_generic_method_call (SensorData            *data,
  							   NULL);
  		g_hash_table_insert (ht, g_strdup (sender), GUINT_TO_POINTER (watch_id));
  
@@ -276,7 +434,7 @@ index 9c7e8cd..8698747 100644
  			SensorDevice *sensor_device = DEVICE_FOR_TYPE(driver_type);
  
  			/* No other clients for this sensor? Start it */
-@@ -742,8 +742,10 @@ bus_acquired_handler (GDBusConnection *connection,
+@@ -742,8 +755,10 @@ bus_acquired_handler (GDBusConnection *connection,
  	/* Initialize DBus clients hash table before DBus is fully exposed */
  	data->client = g_udev_client_new (subsystems);
  
@@ -288,7 +446,7 @@ index 9c7e8cd..8698747 100644
  
  	data->connection = g_object_ref (connection);
  }
-@@ -765,8 +767,6 @@ name_acquired_handler (GDBusConnection *connection,
+@@ -765,8 +780,6 @@ name_acquired_handler (GDBusConnection *connection,
  	for (i = 0; i < NUM_SENSOR_TYPES; i++) {
  		SensorDevice *sensor_device;
  
@@ -297,7 +455,7 @@ index 9c7e8cd..8698747 100644
  		if (!driver_type_exists (data, i))
  			continue;
  
-@@ -779,6 +779,14 @@ name_acquired_handler (GDBusConnection *connection,
+@@ -779,6 +792,14 @@ name_acquired_handler (GDBusConnection *connection,
  		}
  
  		DEVICE_FOR_TYPE(i) = sensor_device;
@@ -312,85 +470,3 @@ index 9c7e8cd..8698747 100644
  	}
  
  	if (!any_sensors_left (data))
-diff --git a/src/drivers.h b/src/drivers.h
-index 5e0347c..ccf152b 100644
---- a/src/drivers.h
-+++ b/src/drivers.h
-@@ -71,6 +71,13 @@ struct SensorDevice {
- 	/* Callback function and data as pass to driver_open() */
- 	ReadingsUpdateFunc   callback_func;
- 	gpointer             user_data;
-+
-+	/* SSC synchronous calls iterate the main context. Serialize transitions
-+	 * when another client claims/releases the sensor from that nested loop.
-+	 */
-+	gboolean             polling_busy;
-+	gboolean             polling_requested;
-+	gboolean             close_pending;
- };
- 
- static inline gboolean
-@@ -120,6 +127,16 @@ driver_open (SensorDriver       *driver,
- 	return sensor_device;
- }
- 
-+static inline void
-+driver_finish_close (SensorDevice *sensor_device)
-+{
-+	SensorDriver *driver = sensor_device->drv;
-+
-+	g_clear_pointer (&sensor_device->name, g_free);
-+	g_return_if_fail (driver->close);
-+	driver->close (sensor_device);
-+}
-+
- static inline void
- driver_set_polling (SensorDevice *sensor_device,
- 		    gboolean      state)
-@@ -130,23 +147,38 @@ driver_set_polling (SensorDevice *sensor_device,
- 	driver = sensor_device->drv;
- 	g_return_if_fail (driver);
- 
--	if (!driver->set_polling)
-+	if (!driver->set_polling) {
-+		if (sensor_device->close_pending)
-+			driver_finish_close (sensor_device);
- 		return;
-+	}
- 
--	driver->set_polling (sensor_device, state);
-+	if (sensor_device->close_pending)
-+		state = FALSE;
-+	sensor_device->polling_requested = state;
-+	if (sensor_device->polling_busy)
-+		return;
-+
-+	sensor_device->polling_busy = TRUE;
-+	do {
-+		state = sensor_device->polling_requested;
-+		driver->set_polling (sensor_device, state);
-+	} while (state != sensor_device->polling_requested);
-+	sensor_device->polling_busy = FALSE;
-+
-+	if (sensor_device->close_pending)
-+		driver_finish_close (sensor_device);
- }
- 
- static inline void
- driver_close (SensorDevice *sensor_device)
- {
--	SensorDriver *driver;
--
- 	g_return_if_fail (sensor_device);
-+	g_return_if_fail (sensor_device->drv);
-+
-+	/* Defer destruction if hot-unplug is dispatched inside an SSC call. */
-+	sensor_device->close_pending = TRUE;
- 	driver_set_polling (sensor_device, FALSE);
--	g_clear_pointer (&sensor_device->name, g_free);
--	driver = sensor_device->drv;
--	g_return_if_fail (driver->close);
--	driver->close (sensor_device);
- }
- 
- extern SensorDriver iio_buffer_accel;

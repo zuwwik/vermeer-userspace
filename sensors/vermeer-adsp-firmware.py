@@ -68,6 +68,10 @@ def select(source, parameter, output):
     try:
         # Retain the existing modem, Bluetooth, GPU and board subdirectories.
         for path in base.iterdir():
+            # A previous selection has its own metadata. Sharing these paths
+            # would overwrite its manifest when preparing the next selection.
+            if path.name in (".base-path", ".manifest.json"):
+                continue
             (staging / path.name).symlink_to(path.absolute(), target_is_directory=path.is_dir())
         overrides = {name: source / name for name in manifest["files"]}
         overrides.update({"adsp.mbn": source / "adsp.mdt", "adsp_dtb.mbn": source / "adsp_dtb.mdt"})
