@@ -1,0 +1,4 @@
+#!/bin/sh
+# Waydroid invokes this hook before starting Android and discovers it when
+# generating properties. systemd owns the bridge and its recovery lifecycle.
+exec /usr/bin/systemctl --no-block start vermeer-waydroid-sensors.service

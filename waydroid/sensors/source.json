@@ -1,0 +1,6 @@
+{
+  "upstream": "https://github.com/waydroid/waydroid-sensors",
+  "backend": "Native libssc, Vermeer Wayland axes and restart recovery; source snapshot 2026-11-20",
+  "license": "GPL-3.0-only",
+  "deployed_musl_sha256": "af876ea02964bdc875e6a7b0159da10d3b670ffd6a3e66389373baf6b4297f85"
+}

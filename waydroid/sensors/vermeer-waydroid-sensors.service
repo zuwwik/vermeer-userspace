@@ -1,0 +1,13 @@
+[Unit]
+Description=Vermeer SSC sensors for Waydroid
+After=waydroid-container.service hexagonrpcd-adsp-sensorspd.service
+PartOf=waydroid-container.service
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+ExecStart=/usr/local/libexec/vermeer-waydroid-sensord /dev/hwbinder
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+NoNewPrivileges=true

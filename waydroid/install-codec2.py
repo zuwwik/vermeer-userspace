@@ -54,16 +54,21 @@ def main():
                         default=Path('/var/lib/waydroid/waydroid_base.prop'))
     parser.add_argument('--backup', type=Path)
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--include-camera', action='store_true',
+                        help='Also install the matched Android 13 camera provider overlay')
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
-    source = here / 'codec2/overlay'
+    sources = [here / 'codec2/overlay']
+    if args.include_camera:
+        sources.append(here / 'camera/overlay')
     hashes = {}
     for line in (here / 'SHA256SUMS').read_text().splitlines():
         digest, name = line.split(None, 1)
         hashes[name.strip()] = digest
     files = []
     overlay = args.overlay.resolve()
-    for path in sorted(source.rglob('*')):
+    paths = [(source, path) for source in sources for path in sorted(source.rglob('*'))]
+    for source, path in paths:
         if path.is_dir():
             continue
         if path.is_symlink():

@@ -1,0 +1,4 @@
+<resources>
+    <!-- These are separately exposed physical cameras, not digital zoom ratios. -->
+    <bool name="config_enableAuxCameras">true</bool>
+</resources>

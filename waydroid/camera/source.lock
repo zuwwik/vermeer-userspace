@@ -1,0 +1,7 @@
+{
+  "url": "https://github.com/LineageOS/android_hardware_interfaces.git",
+  "revision": "91fa300c9e17925cd9e6a422f2590eb475d695a0",
+  "android": "13",
+  "api": 33,
+  "patch": "vermeer-camera-hal.patch"
+}

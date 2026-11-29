@@ -1,0 +1,235 @@
+diff --git a/camera/device/3.4/default/ExternalCameraDevice.cpp b/camera/device/3.4/default/ExternalCameraDevice.cpp
+index 311c688a2..28e8d11a9 100644
+--- a/camera/device/3.4/default/ExternalCameraDevice.cpp
++++ b/camera/device/3.4/default/ExternalCameraDevice.cpp
+@@ -39,8 +39,12 @@ namespace {
+ // Other formats to consider in the future:
+ // * V4L2_PIX_FMT_YVU420 (== YV12)
+ // * V4L2_PIX_FMT_YVYU (YVYU: can be converted to YV12 or other YUV420_888 formats)
+-const std::array<uint32_t, /*size*/ 2> kSupportedFourCCs{
+-    {V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_Z16}};  // double braces required in C++11
++const std::array<uint32_t, /*size*/ 3> kSupportedFourCCs{
++    {V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_Z16, V4L2_PIX_FMT_YUYV}};
++
++bool isVermeerBridge(const std::string& path) {
++    return path == "/dev/video42" || path == "/dev/video43" || path == "/dev/video44";
++}
+ 
+ constexpr int MAX_RETRY = 5; // Allow retry v4l2 open failures a few times.
+ constexpr int OPEN_RETRY_SLEEP_US = 100000; // 100ms * MAX_RETRY = 0.5 seconds
+@@ -274,7 +278,8 @@ status_t ExternalCameraDevice::initAvailableCapabilities(
+     for (const auto& fmt : mSupportedFormats) {
+         switch (fmt.fourcc) {
+             case V4L2_PIX_FMT_Z16: hasDepth = true; break;
+-            case V4L2_PIX_FMT_MJPEG: hasColor = true; break;
++            case V4L2_PIX_FMT_MJPEG:
++            case V4L2_PIX_FMT_YUYV: hasColor = true; break;
+             default: ALOGW("%s: Unsupported format found", __FUNCTION__);
+         }
+     }
+@@ -370,7 +375,13 @@ status_t ExternalCameraDevice::initDefaultCharsKeys(
+     UPDATE(ANDROID_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION,
+            &opticalStabilizationMode, 1);
+ 
+-    const uint8_t facing = ANDROID_LENS_FACING_EXTERNAL;
++    // These bridge nodes represent the phone's built-in cameras. Keep other
++    // V4L2 devices classified as external cameras.
++    uint8_t facing = ANDROID_LENS_FACING_EXTERNAL;
++    if (mDevicePath == "/dev/video42")
++        facing = ANDROID_LENS_FACING_FRONT;
++    else if (mDevicePath == "/dev/video43" || mDevicePath == "/dev/video44")
++        facing = ANDROID_LENS_FACING_BACK;
+     UPDATE(ANDROID_LENS_FACING, &facing, 1);
+ 
+     // android.noiseReduction
+@@ -602,7 +613,9 @@ status_t ExternalCameraDevice::initOutputCharskeysByFormat(
+     std::vector<int64_t> stallDurations;
+ 
+     for (const auto& supportedFormat : mSupportedFormats) {
+-        if (supportedFormat.fourcc != fourcc) {
++        const bool convertedColorInput = fourcc == V4L2_PIX_FMT_MJPEG &&
++                supportedFormat.fourcc == V4L2_PIX_FMT_YUYV;
++        if (supportedFormat.fourcc != fourcc && !convertedColorInput) {
+             // Skip 4CCs not meant for the halFormats
+             continue;
+         }
+@@ -710,6 +723,7 @@ status_t ExternalCameraDevice::initOutputCharsKeys(
+                 hasDepth = true;
+                 break;
+             case V4L2_PIX_FMT_MJPEG:
++            case V4L2_PIX_FMT_YUYV:
+                 hasColor = true;
+                 break;
+             default:
+@@ -862,7 +876,7 @@ std::vector<SupportedV4L2Format> ExternalCameraDevice::getCandidateSupportedForm
+     const std::vector<ExternalCameraConfig::FpsLimitation>& fpsLimits,
+     const std::vector<ExternalCameraConfig::FpsLimitation>& depthFpsLimits,
+     const Size& minStreamSize,
+-    bool depthEnabled) {
++    bool depthEnabled, bool allowBridgeFormats) {
+     std::vector<SupportedV4L2Format> outFmts;
+     struct v4l2_fmtdesc fmtdesc {
+         .index = 0,
+@@ -878,7 +892,8 @@ std::vector<SupportedV4L2Format> ExternalCameraDevice::getCandidateSupportedForm
+         if (ret == 0 && !(fmtdesc.flags & V4L2_FMT_FLAG_EMULATED)) {
+             auto it = std::find (
+                     kSupportedFourCCs.begin(), kSupportedFourCCs.end(), fmtdesc.pixelformat);
+-            if (it != kSupportedFourCCs.end()) {
++            if (it != kSupportedFourCCs.end() &&
++                (fmtdesc.pixelformat != V4L2_PIX_FMT_YUYV || allowBridgeFormats)) {
+                 // Found supported format
+                 v4l2_frmsizeenum frameSize {
+                         .index = 0,
+@@ -894,7 +909,8 @@ std::vector<SupportedV4L2Format> ExternalCameraDevice::getCandidateSupportedForm
+                             frameSize.discrete.width, frameSize.discrete.height);
+                         // Disregard h > w formats so all aspect ratio (h/w) <= 1.0
+                         // This will simplify the crop/scaling logic down the road
+-                        if (frameSize.discrete.height > frameSize.discrete.width) {
++                        if (frameSize.discrete.height > frameSize.discrete.width &&
++                            !allowBridgeFormats) {
+                             continue;
+                         }
+                         // Discard all formats which is smaller than minStreamSize
+@@ -953,9 +969,11 @@ void ExternalCameraDevice::updateFpsBounds(
+ 
+ void ExternalCameraDevice::initSupportedFormatsLocked(int fd) {
+     std::vector<SupportedV4L2Format> horizontalFmts = getCandidateSupportedFormatsLocked(
+-        fd, HORIZONTAL, mCfg.fpsLimits, mCfg.depthFpsLimits, mCfg.minStreamSize, mCfg.depthEnabled);
++        fd, HORIZONTAL, mCfg.fpsLimits, mCfg.depthFpsLimits, mCfg.minStreamSize,
++        mCfg.depthEnabled, isVermeerBridge(mDevicePath));
+     std::vector<SupportedV4L2Format> verticalFmts = getCandidateSupportedFormatsLocked(
+-        fd, VERTICAL, mCfg.fpsLimits, mCfg.depthFpsLimits, mCfg.minStreamSize, mCfg.depthEnabled);
++        fd, VERTICAL, mCfg.fpsLimits, mCfg.depthFpsLimits, mCfg.minStreamSize,
++        mCfg.depthEnabled, isVermeerBridge(mDevicePath));
+ 
+     size_t horiSize = horizontalFmts.size();
+     size_t vertSize = verticalFmts.size();
+diff --git a/camera/device/3.4/default/ExternalCameraDeviceSession.cpp b/camera/device/3.4/default/ExternalCameraDeviceSession.cpp
+index ca7186b18..154c355ad 100644
+--- a/camera/device/3.4/default/ExternalCameraDeviceSession.cpp
++++ b/camera/device/3.4/default/ExternalCameraDeviceSession.cpp
+@@ -1438,7 +1438,9 @@ bool ExternalCameraDeviceSession::OutputThread::threadLoop() {
+         return false;
+     };
+ 
+-    if (req->frameIn->mFourcc != V4L2_PIX_FMT_MJPEG && req->frameIn->mFourcc != V4L2_PIX_FMT_Z16) {
++    if (req->frameIn->mFourcc != V4L2_PIX_FMT_MJPEG &&
++        req->frameIn->mFourcc != V4L2_PIX_FMT_Z16 &&
++        req->frameIn->mFourcc != V4L2_PIX_FMT_YUYV) {
+         return onDeviceError("%s: do not support V4L2 format %c%c%c%c", __FUNCTION__,
+                 req->frameIn->mFourcc & 0xFF,
+                 (req->frameIn->mFourcc >> 8) & 0xFF,
+@@ -1487,7 +1489,8 @@ bool ExternalCameraDeviceSession::OutputThread::threadLoop() {
+     }
+ 
+     // TODO: in some special case maybe we can decode jpg directly to gralloc output?
+-    if (req->frameIn->mFourcc == V4L2_PIX_FMT_MJPEG) {
++    if (req->frameIn->mFourcc == V4L2_PIX_FMT_MJPEG ||
++        req->frameIn->mFourcc == V4L2_PIX_FMT_YUYV) {
+         ATRACE_BEGIN("MJPGtoI420");
+         int res = 0;
+         if (mCameraMuted) {
+@@ -1498,6 +1501,20 @@ bool ExternalCameraDeviceSession::OutputThread::threadLoop() {
+                     static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride, 0, 0,
+                     mYu12Frame->mWidth, mYu12Frame->mHeight, mYu12Frame->mWidth,
+                     mYu12Frame->mHeight, libyuv::kRotate0, libyuv::FOURCC_RAW);
++        } else if (req->frameIn->mFourcc == V4L2_PIX_FMT_YUYV) {
++            // Vermeer's fixed-format bridge supplies tightly packed YUYV.
++            const size_t required = static_cast<size_t>(mYu12Frame->mWidth) *
++                    mYu12Frame->mHeight * 2;
++            if (inDataSize < required) {
++                res = -EINVAL;
++            } else {
++                res = libyuv::YUY2ToI420(
++                        inData, mYu12Frame->mWidth * 2,
++                        static_cast<uint8_t*>(mYu12FrameLayout.y), mYu12FrameLayout.yStride,
++                        static_cast<uint8_t*>(mYu12FrameLayout.cb), mYu12FrameLayout.cStride,
++                        static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride,
++                        mYu12Frame->mWidth, mYu12Frame->mHeight);
++            }
+         } else {
+             res = libyuv::MJPGToI420(
+                     inData, inDataSize, static_cast<uint8_t*>(mYu12FrameLayout.y),
+diff --git a/camera/device/3.4/default/include/ext_device_v3_4_impl/ExternalCameraDevice_3_4.h b/camera/device/3.4/default/include/ext_device_v3_4_impl/ExternalCameraDevice_3_4.h
+index 88726f496..149fd434b 100644
+--- a/camera/device/3.4/default/include/ext_device_v3_4_impl/ExternalCameraDevice_3_4.h
++++ b/camera/device/3.4/default/include/ext_device_v3_4_impl/ExternalCameraDevice_3_4.h
+@@ -140,7 +140,7 @@ protected:
+             const std::vector<ExternalCameraConfig::FpsLimitation>& fpsLimits,
+             const std::vector<ExternalCameraConfig::FpsLimitation>& depthFpsLimits,
+             const Size& minStreamSize,
+-            bool depthEnabled);
++            bool depthEnabled, bool allowBridgeFormats);
+     // Trim supported format list by the cropping type. Also sort output formats by width/height
+     static void trimSupportedFormats(CroppingType cropType,
+             /*inout*/std::vector<SupportedV4L2Format>* pFmts);
+diff --git a/camera/device/3.6/default/ExternalCameraOfflineSession.cpp b/camera/device/3.6/default/ExternalCameraOfflineSession.cpp
+index e606fda83..6c7949ea4 100644
+--- a/camera/device/3.6/default/ExternalCameraOfflineSession.cpp
++++ b/camera/device/3.6/default/ExternalCameraOfflineSession.cpp
+@@ -122,7 +122,9 @@ bool ExternalCameraOfflineSession::OutputThread::threadLoop() {
+         return false;
+     };
+ 
+-    if (req->frameIn->mFourcc != V4L2_PIX_FMT_MJPEG && req->frameIn->mFourcc != V4L2_PIX_FMT_Z16) {
++    if (req->frameIn->mFourcc != V4L2_PIX_FMT_MJPEG &&
++        req->frameIn->mFourcc != V4L2_PIX_FMT_Z16 &&
++        req->frameIn->mFourcc != V4L2_PIX_FMT_YUYV) {
+         return onDeviceError("%s: do not support V4L2 format %c%c%c%c", __FUNCTION__,
+                 req->frameIn->mFourcc & 0xFF,
+                 (req->frameIn->mFourcc >> 8) & 0xFF,
+@@ -147,13 +149,30 @@ bool ExternalCameraOfflineSession::OutputThread::threadLoop() {
+     }
+ 
+     // TODO: in some special case maybe we can decode jpg directly to gralloc output?
+-    if (req->frameIn->mFourcc == V4L2_PIX_FMT_MJPEG) {
++    if (req->frameIn->mFourcc == V4L2_PIX_FMT_MJPEG ||
++        req->frameIn->mFourcc == V4L2_PIX_FMT_YUYV) {
+         ATRACE_BEGIN("MJPGtoI420");
+-        int res = libyuv::MJPGToI420(
+-            inData, inDataSize, static_cast<uint8_t*>(mYu12FrameLayout.y), mYu12FrameLayout.yStride,
+-            static_cast<uint8_t*>(mYu12FrameLayout.cb), mYu12FrameLayout.cStride,
+-            static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride,
+-            mYu12Frame->mWidth, mYu12Frame->mHeight, mYu12Frame->mWidth, mYu12Frame->mHeight);
++        int res;
++        if (req->frameIn->mFourcc == V4L2_PIX_FMT_YUYV) {
++            const size_t required = static_cast<size_t>(mYu12Frame->mWidth) *
++                    mYu12Frame->mHeight * 2;
++            if (inDataSize < required) {
++                res = -EINVAL;
++            } else {
++                res = libyuv::YUY2ToI420(
++                        inData, mYu12Frame->mWidth * 2,
++                        static_cast<uint8_t*>(mYu12FrameLayout.y), mYu12FrameLayout.yStride,
++                        static_cast<uint8_t*>(mYu12FrameLayout.cb), mYu12FrameLayout.cStride,
++                        static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride,
++                        mYu12Frame->mWidth, mYu12Frame->mHeight);
++            }
++        } else {
++            res = libyuv::MJPGToI420(
++                inData, inDataSize, static_cast<uint8_t*>(mYu12FrameLayout.y), mYu12FrameLayout.yStride,
++                static_cast<uint8_t*>(mYu12FrameLayout.cb), mYu12FrameLayout.cStride,
++                static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride,
++                mYu12Frame->mWidth, mYu12Frame->mHeight, mYu12Frame->mWidth, mYu12Frame->mHeight);
++        }
+         ATRACE_END();
+ 
+         if (res != 0) {
+diff --git a/camera/provider/2.7/default/ExternalCameraProviderImpl_2_7.cpp b/camera/provider/2.7/default/ExternalCameraProviderImpl_2_7.cpp
+index b63e3bb88..5f3adf762 100644
+--- a/camera/provider/2.7/default/ExternalCameraProviderImpl_2_7.cpp
++++ b/camera/provider/2.7/default/ExternalCameraProviderImpl_2_7.cpp
+@@ -39,10 +39,11 @@ namespace {
+ // "device@<version>/external/<id>"
+ const std::regex kDeviceNameRE("device@([0-9]+\\.[0-9]+)/external/(.+)");
+ const int kMaxDevicePathLen = 256;
+-const char* kDevicePath = "/dev/";
++constexpr char kDevicePath[] = "/dev/";
+ constexpr char kPrefix[] = "video";
+ constexpr int kPrefixLen = sizeof(kPrefix) - 1;
+-constexpr int kDevicePrefixLen = sizeof(kDevicePath) + kPrefixLen + 1;
++constexpr int kDevicePrefixLen = sizeof(kDevicePath) - 1 + kPrefixLen;
++static_assert(kDevicePrefixLen == sizeof("/dev/video") - 1);
+ 
+ bool matchDeviceName(int cameraIdOffset, const hidl_string& deviceName, std::string* deviceVersion,
+                      std::string* cameraDevicePath) {

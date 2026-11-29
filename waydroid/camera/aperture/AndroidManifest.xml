@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.vermeer.camera.aperture.overlay" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
+    <overlay android:targetPackage="org.lineageos.aperture" android:isStatic="true" android:priority="10" />
+    <application android:hasCode="false" android:label="Vermeer camera configuration" />
+</manifest>
