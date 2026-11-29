@@ -212,3 +212,19 @@ checking the existing chain names and subnet. Keep Waydroid's own NAT rules and
 the host's established-return rule. Accepting packets in a separate base chain
 does not override a later drop in the host firewall. HTTPS from an Android app
 UID and the validated Android network passed again after a host reboot.
+
+## Task profiles on a cgroup v2 host
+
+The Android 13 image defines `MaxPerformance` as a CPU-v1 `top-app` group
+join. The tested host uses unified cgroup v2 and does not expose `/dev/cpuctl`.
+The vendor profile therefore uses the supported foreground timer slack of
+50,000 ns, while CPU allocation stays under the host scheduler and Waydroid
+service cgroup. This avoids a failing CPU-v1 operation; it does not reproduce
+Android CPU-v1 group weights or force a performance governor. Other task
+profiles and the host cgroup hierarchy are left unchanged.
+
+A direct `SetTaskProfiles(..., {"MaxPerformance"}, false)` call failed before
+this override and succeeded afterwards. This message does not indicate
+software video decoding; inspect the selected Codec2 component and Iris device
+file descriptors to establish that separately. The override targets the tested
+Android 13 image, and must be reviewed for other Android releases.
