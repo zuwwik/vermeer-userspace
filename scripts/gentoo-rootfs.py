@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shlex
 import shutil
@@ -28,7 +29,7 @@ PACKAGES = [
     'media-video/pipewire', 'media-video/wireplumber', 'media-libs/alsa-ucm-conf', 'media-sound/alsa-utils',
     'sys-fs/btrfs-progs', 'sys-kernel/dracut', 'sys-apps/zram-generator', 'sys-auth/fprintd',
     'media-libs/libva', 'media-video/libva-utils', 'media-video/ffmpeg',
-    'media-tv/v4l-utils', 'dev-util/vulkan-tools', 'dev-python/pygobject',
+    'media-libs/libv4l', 'dev-util/vulkan-tools', 'dev-python/pygobject',
     'sys-kernel/linux-firmware', 'net-wireless/wireless-regdb',
     'media-libs/gst-plugins-base', 'media-plugins/gst-plugins-meta',
     'dev-build/meson', 'dev-build/ninja', 'dev-build/cmake', 'dev-util/pkgconf',
@@ -198,7 +199,7 @@ class Gentoo:
                            'LANG': 'C.UTF-8', 'TERM': os.environ.get('TERM', 'dumb'),
                            'QEMU_CPU': self.c.get('qemu_cpu', 'cortex-a76')}
             if offload:
-                environment.update(FEATURES='distcc', DISTCC_HOSTS='127.0.0.1:3633/' + str(self.c['make_jobs']),
+                environment.update(FEATURES='distcc', DISTCC_HOSTS=os.environ.get('VERMEER_DISTCC_HOSTS', '127.0.0.1:3633/' + str(self.c['make_jobs'])),
                                    DISTCC_DIR='/run/vermeer-distcc',
                                    EMERGE_DEFAULT_OPTS='--jobs=2 --load-average=' + str(len(os.sched_getaffinity(0))) + ' --autounmask=n')
             for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
@@ -225,6 +226,7 @@ FCFLAGS="${{COMMON_FLAGS}}"
 FFLAGS="${{COMMON_FLAGS}}"
 MAKEOPTS="-j{int(c['make_jobs'])}"
 VIDEO_CARDS="freedreno"
+LLVM_TARGETS="AArch64 BPF"
 ACCEPT_LICENSE={shlex.quote(c['accept_license'])}
 GENTOO_MIRRORS={shlex.quote(c['mirrors'])}
 EMERGE_DEFAULT_OPTS="--jobs=1 --autounmask=n"
@@ -237,11 +239,20 @@ EMERGE_DEFAULT_OPTS="--jobs=1 --autounmask=n"
 media-video/ffmpeg vaapi
 media-libs/gstreamer introspection
 media-libs/gst-plugins-base introspection
+media-libs/libv4l utils
+=dev-lang/rust-1.90.0-r1 mrustc-bootstrap
 kde-plasma/plasma-meta systemd -elogind bluetooth networkmanager sddm virtualkeyboard -webengine
-media-video/pipewire sound-server pipewire-alsa bluetooth pulseaudio -modemmanager
-net-misc/networkmanager -modemmanager
+media-video/pipewire sound-server pipewire-alsa bluetooth pulseaudio -modemmanager -libcamera
 www-client/firefox-bin wayland
 ''')
+        network_flags = '-bluetooth -modemmanager' if c.get('disable_modem', False) else 'bluetooth modemmanager'
+        self.write('/etc/portage/package.use/vermeer-modem', 'net-misc/networkmanager ' + network_flags + '\n')
+        self.write('/etc/portage/package.accept_keywords/vermeer-apps',
+                   'net-p2p/qbittorrent ~arm64\nnet-libs/libtorrent-rasterbar ~arm64\nsys-apps/zram-generator ~arm64\n=dev-lang/mrustc-0.12.0_p20261018 ~arm64\n')
+        self.write('/etc/portage/package.mask/vermeer-source', 'dev-lang/rust-bin\n')
+        self.write('/etc/portage/profile/package.use.stable.mask', '~dev-lang/rust-1.90.0 -mrustc-bootstrap\n')
+        self.write('/etc/portage/package.env/vermeer-bootstrap', 'dev-lang/mrustc vermeer-mrustc\n')
+        self.write('/etc/portage/env/vermeer-mrustc', 'export CC="${CHOST}-gcc"\nexport CXX="${CHOST}-g++"\nexport RUSTC_ARCH=aarch64\n')
         self.write('/etc/hostname', c['hostname'] + '\n')
         self.write('/etc/hosts', '127.0.0.1 localhost\n127.0.1.1 ' + c['hostname'] + '\n::1 localhost\n')
         self.write('/etc/timezone', c['timezone'] + '\n')
@@ -275,14 +286,19 @@ env-update
         bootstrap = self.root / 'etc/portage/package.use/00-vermeer-bootstrap'
         if not self.state.get('pillow_bootstrapped'):
             bootstrap.write_text('dev-python/pillow -truetype\n')
-            self.chroot(['/usr/bin/emerge', '--oneshot', 'dev-python/pillow'])
+            self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', 'dev-python/pillow'])
             self.state['pillow_bootstrapped'] = True
             self.save()
-        self.chroot(['/usr/bin/emerge', '--update', '--deep', '--newuse', '@world'])
-        self.chroot(['/usr/bin/emerge', '--noreplace', *PACKAGES])
+        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--update', '--deep', '--newuse', '@world'])
+        if not (self.root / 'var/db/repos/vermeer-bootstrap/dev-lang/go-bootstrap').is_dir():
+            if platform.machine() == 'aarch64':
+                raise ValueError('Prepare the source-built Go bootstrap on the build PC with scripts/prepare-go-bootstrap.py')
+            run([sys.executable, PROJECT / 'scripts/prepare-go-bootstrap.py', '--rootfs', self.root])
+        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', 'dev-lang/go-bootstrap'])
+        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace', *PACKAGES])
         if bootstrap.exists():
             bootstrap.unlink()
-            self.chroot(['/usr/bin/emerge', '--oneshot', '--newuse', 'dev-python/pillow'])
+            self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', '--newuse', 'dev-python/pillow'])
         timezone = self.root / 'usr/share/zoneinfo' / self.c['timezone']
         if not timezone.is_file():
             raise ValueError('Requested timezone not installed')
@@ -314,7 +330,7 @@ env-update
         self.write('/etc/portage/package.accept_keywords/vermeer', '*/*::vermeer ~arm64\n')
         self.chroot(['/bin/bash', '-euc',
             "find /var/db/repos/vermeer -name '*.ebuild' -exec ebuild {} manifest \\;\n"
-            'emerge --noreplace sys-apps/vermeer-bsp\n'])
+            'emerge --usepkg=n --getbinpkg=n --noreplace sys-apps/vermeer-bsp\n'])
         ownership = json.loads((bundle / 'components.json').read_text())
         private_files = [item for item in manifest['files'] if item['path'] not in ownership]
         private_bundle = self.work / 'private-bundle'
@@ -481,16 +497,28 @@ print('BSP runtime library resolution: PASS')
             if not source.is_file() or source.is_symlink() or not cached.is_file() or cached.is_symlink() or hash_file(source) != hash_file(cached):
                 raise ValueError('Offline BSP archive changed after installation: ' + source.name)
         keep = {source.name for source in bsp_distfiles.iterdir()}
+        bootstrap_manifest = self.root / 'var/db/repos/vermeer-bootstrap/dev-lang/go-bootstrap/Manifest'
+        if bootstrap_manifest.exists():
+            for entry in bootstrap_manifest.read_text().splitlines():
+                parts = entry.split()
+                if parts[0] != 'DIST':
+                    continue
+                path = distfiles / parts[1]
+                expected = parts[parts.index('SHA512') + 1]
+                if not path.is_file() or path.is_symlink() or hash_file(path, 'sha512') != expected:
+                    raise ValueError('Source-built Go bootstrap archive changed: ' + parts[1])
+                keep.add(parts[1])
         for path in distfiles.iterdir():
             if path.name not in keep:
                 if path.is_dir() and not path.is_symlink():
                     shutil.rmtree(path)
                 else:
                     path.unlink()
-        temporary = self.root / 'var/tmp/portage'
-        if temporary.exists():
-            shutil.rmtree(temporary)
-        temporary.mkdir(parents=True)
+        for directory, mode in (('var/tmp/portage', 0o775), ('tmp', 0o1777)):
+            temporary = self.root / directory
+            if temporary.exists():
+                shutil.rmtree(temporary)
+            temporary.mkdir(parents=True, mode=mode)
         home = self.work / 'home-tree'
         home.mkdir(exist_ok=True)
         if user_home.exists():
@@ -603,6 +631,8 @@ print('BSP runtime library resolution: PASS')
 
 def namespace_setup(work):
     run(['mount', '--make-rprivate', '/'])
+    if platform.machine() == 'aarch64':
+        return
     directory = work / 'binfmt'
     directory.mkdir(exist_ok=True)
     run(['mount', '-t', 'binfmt_misc', 'binfmt_misc', directory])
@@ -628,6 +658,8 @@ def main():
     b = Gentoo(config)
     if a.phase == 'status':
         print(json.dumps(b.state, indent=2)); return
+    if not a.inside_namespace and (b.work / 'native-worker.json').exists():
+        raise SystemExit('A native worker owns this build. Use ./continue-gentoo.sh or ./continue-gentoo.sh status.')
     if a.phase == 'all' and not a.inside_namespace:
         logs = b.work / 'logs'
         logs.mkdir(exist_ok=True)

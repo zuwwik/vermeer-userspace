@@ -32,6 +32,7 @@ Home с новым пустым аккаунтом будет значитель
 Python, GnuPG и ключи Gentoo, tar/xz, btrfs-progs с `mkfs.btrfs --rootdir --subvol`,
 dosfstools, mtools, android-tools (`img2simg`, `simg2img`), ARM64 cross GCC/binutils
 для kernel/U-Boot, make/flex/bison/bc/openssl headers.
+Для source-built Go bootstrap нужен уже установленный host Go>=1.24.6.
 На текущем ПК протестированы namespace с несколькими UID, ARM64 chroot и GCC.
 Если `mcopy` отсутствует, images собирает закреплённый GNU mtools локально в
 `build/host-tools`, без установки пакетов на ПК. Для извлечения lzip нужен bsdtar.
@@ -68,6 +69,9 @@ Probe должен показать `aarch64`, `aarch64-unknown-linux-gnu`, uid0
 Полная source build KDE под QEMU занимает много времени. Для закреплённого
 Gentoo GCC предусмотрено [ускорение компиляции на ПК](../build/COMPILER_OFFLOAD.md);
 оно не переносит host библиотеки в ARM64 rootfs и не включает binpkg.
+Для текущей сборки подготовлен [native worker на телефоне](../build/NATIVE_GENTOO.md):
+`./continue-gentoo.sh` продолжает его и автоматически возвращает сборку на ПК
+для создания образов; `./continue-gentoo.sh status` показывает актуальную очередь.
 
 ## 2. Изолированный ARM chroot
 
@@ -97,6 +101,7 @@ NEON расширения; **нет SVE/SVE2**. Поэтому:
 ```text
 COMMON_FLAGS="-O2 -pipe -march=armv8.2-a+crypto+dotprod+fp16 -mtune=cortex-a710"
 VIDEO_CARDS="freedreno"
+LLVM_TARGETS="AArch64 BPF"
 MAKEOPTS="-j9"
 ACCEPT_LICENSE="*"
 ```
@@ -105,10 +110,13 @@ ACCEPT_LICENSE="*"
 включает SVE/SVE2; имя SoC не подтверждает их доступность Linux.
 `-march=native` под QEMU также не описывает телефон. CHOST исходного stage3
 сохраняется. Ваши пять зеркал и ACCEPT_LICENSE перенесены в make.conf.
-Portage одновременно собирает один пакет, внутри пакета разрешено9 jobs.
+Обычный runner собирает один пакет, при distcc разрешены два независимых пакета;
+внутри пакета разрешено9 jobs.
 Для Mesa включены Freedreno/Turnip, OpenGL/GLES и Vulkan; ненужный этим драйверам
 LLVM выключен. GLES выбирается Gentoo ebuild через `opengl`, отдельного USE=gles2
 в проверенной версии нет. Это не отключает аппаратное ускорение Adreno или Iris.
+LLVM может потребоваться отдельно для source-built Rust; его отключение в Mesa
+относится к графическому backend. Go bootstrap также производится из исходников.
 
 ```sh
 ./build-gentoo.sh configure
@@ -140,6 +148,12 @@ firmware/regdb, developer dependencies аппаратной поддержки.
 [Firefox-bin доступен для ARM64](https://packages.gentoo.org/packages/www-client/firefox-bin).
 Пакеты должны проходить обычный Portage dependency/USE resolver; скрипт не
 отключает collision-protect и не маскирует ошибки сборки.
+Используются `--usepkg=n --getbinpkg=n`; Firefox остаётся firefox-bin.
+qBittorrent/libtorrent-rasterbar и zram-generator точечно разрешены с ~arm64.
+Личный modem-off профиль отключает в NetworkManager также зависимый от модема
+Bluetooth DUN. BlueZ, Bluetooth audio/input и PipeWire bluetooth остаются включены.
+Stock PipeWire собирается без своего libcamera plugin: этот plugin принадлежит
+собранному BSP и устанавливается отдельным ebuild с нужной libcamera.
 
 Telegram Desktop и EasyEffects устанавливаются system Flatpak из Flathub с
 проверкой `remote-info --arch=aarch64`. App IDs: `org.telegram.desktop`,

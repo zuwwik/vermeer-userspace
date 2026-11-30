@@ -58,7 +58,7 @@ def generate(bundle):
         directory.mkdir(parents=True, exist_ok=True)
         archive = pn + '-' + version + '-aarch64-' + variant + '.tar.xz'
         shutil.copy2(bundle / 'packages' / (name + '.tar.xz'), dist / archive)
-        dependencies = [package(dep)[0] for dep in RECIPES[name]['depends']]
+        dependencies = [package(dep)[0] + '::vermeer' for dep in RECIPES[name]['depends']]
         dependencies += BASE_DEPENDENCIES.get(name, [])
         content = f'''# Generated from this bundle's manifest. No remote binary download.
 EAPI=8
@@ -111,7 +111,7 @@ src_install() {{
         (directory / (pn + '-' + version + '.ebuild')).write_text(content)
     meta = overlay / 'sys-apps/vermeer-bsp'
     meta.mkdir(parents=True, exist_ok=True)
-    dependencies = ' '.join('=' + package(n)[0] + '-' + package(n)[1] for n in components)
+    dependencies = ' '.join('=' + package(n)[0] + '-' + package(n)[1] + '::vermeer' for n in components)
     (meta / 'vermeer-bsp-0.1.ebuild').write_text(f'''EAPI=8
 DESCRIPTION="Vermeer locally built hardware support components"
 HOMEPAGE="https://github.com/zuwwik/vermeer-userspace"

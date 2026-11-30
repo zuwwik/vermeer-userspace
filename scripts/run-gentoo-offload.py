@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import json
+import ipaddress
 import os
 from pathlib import Path
 import signal
@@ -18,7 +19,15 @@ def main():
     local = PROJECT / 'config.gentoo-image.local.json'
     parser.add_argument('phase', default='all', nargs='?')
     parser.add_argument('--config', type=Path, default=local if local.exists() else PROJECT / 'gentoo-image.example.json')
+    parser.add_argument('--server-only', action='store_true', help='Serve the matching compiler to a native ARM64 worker')
+    parser.add_argument('--listen', default='127.0.0.1', help='Specific private address for the temporary compiler server')
+    parser.add_argument('--allow', action='append', help='Allowed worker address (defaults to localhost)')
     args = parser.parse_args()
+    allowed = args.allow or ['127.0.0.1']
+    for address in (args.listen, *allowed):
+        value = ipaddress.IPv4Address(address)
+        if value.is_unspecified or value.is_multicast or not value.is_private:
+            parser.error('Use specific private IPv4 addresses for compiler access')
     config = json.loads(args.config.read_text())
     work = (PROJECT / config['work_dir']).resolve()
     if work == PROJECT or not work.is_relative_to(PROJECT):
@@ -29,10 +38,11 @@ def main():
     environment = dict(os.environ, PATH=str(TOOLS / 'distcc-offload/server-bin') + ':/usr/bin:/bin')
     # A second server must never silently serve a different compiler on this port.
     with socket.socket() as check:
-        check.bind(('127.0.0.1', 3633))
+        check.bind((args.listen, 3633))
     log = (work / 'compiler-server.log').open('a')
+    access = [item for address in allowed for item in ('--allow', address)]
     server = subprocess.Popen([str(TOOLS / 'distcc-offload/host/bin/distccd'), '--daemon', '--no-detach',
-        '--listen', '127.0.0.1', '--allow', '127.0.0.1', '--port', '3633',
+        '--listen', args.listen, *access, '--port', '3633',
         '--jobs', str(int(config['make_jobs'])), '--log-stderr', '--log-level', 'info'],
         env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     build = None
@@ -42,11 +52,17 @@ def main():
             if server.poll() is not None:
                 raise RuntimeError('Local compiler server exited; inspect compiler-server.log')
             listeners = [line.split() for line in Path('/proc/net/tcp').read_text().splitlines()[1:]]
-            if any(line[1] == '0100007F:0E31' and line[3] == '0A' for line in listeners):
+            listen_hex = ipaddress.IPv4Address(args.listen).packed[::-1].hex().upper() + ':0E31'
+            if any(line[1] == listen_hex and line[3] == '0A' for line in listeners):
                 break
             time.sleep(0.05)
         else:
             raise RuntimeError('Local compiler server did not become ready')
+        if args.server_only:
+            while True:
+                if server.poll() is not None:
+                    raise RuntimeError('Compiler server exited')
+                time.sleep(1)
         build_env = dict(os.environ, VERMEER_DISTCC='1')
         build = subprocess.Popen([sys.executable, str(PROJECT / 'scripts/gentoo-rootfs.py'), args.phase,
                                   '--config', str(args.config.resolve())], env=build_env, start_new_session=True)

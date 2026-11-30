@@ -17,8 +17,8 @@ import urllib.request
 from compiler_offload import PROJECT, TOOLS, digest, validate
 
 TRIPLE = 'aarch64-unknown-linux-gnu'
-COMPILERS = ('gcc', 'g++', 'cc', 'c++', 'gcc-16', 'g++-16',
-             TRIPLE + '-gcc', TRIPLE + '-g++', 'aarch64-linux-gnu-gcc', 'aarch64-linux-gnu-g++')
+COMPILERS = ('gcc', 'g++', 'cc', 'c++',
+             TRIPLE + '-gcc', TRIPLE + '-g++')
 
 
 def run(argv, **kwargs):
