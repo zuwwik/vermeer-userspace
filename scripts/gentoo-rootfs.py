@@ -472,12 +472,25 @@ print('BSP runtime library resolution: PASS')
         self.write('/etc/machine-id', '')
         for key in (self.root / 'etc/ssh').glob('ssh_host_*'):
             key.unlink()
-        # Only unneeded temporary build files are removed, never Portage metadata/world.
-        for directory in ('var/tmp/portage', 'var/cache/distfiles'):
-            path = self.root / directory
-            if path.exists():
-                shutil.rmtree(path)
-            path.mkdir(parents=True)
+        # The offline BSP archives are needed for reinstalling its local ebuilds.
+        # Keep those verified files while dropping ordinary downloadable caches.
+        bsp_distfiles = PROJECT / self.c['bsp_bundle'] / 'packages/gentoo-distfiles'
+        distfiles = self.root / 'var/cache/distfiles'
+        for source in bsp_distfiles.iterdir():
+            cached = distfiles / source.name
+            if not source.is_file() or source.is_symlink() or not cached.is_file() or cached.is_symlink() or hash_file(source) != hash_file(cached):
+                raise ValueError('Offline BSP archive changed after installation: ' + source.name)
+        keep = {source.name for source in bsp_distfiles.iterdir()}
+        for path in distfiles.iterdir():
+            if path.name not in keep:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+        temporary = self.root / 'var/tmp/portage'
+        if temporary.exists():
+            shutil.rmtree(temporary)
+        temporary.mkdir(parents=True)
         home = self.work / 'home-tree'
         home.mkdir(exist_ok=True)
         if user_home.exists():

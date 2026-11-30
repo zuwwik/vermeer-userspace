@@ -181,6 +181,10 @@ SSC/libssc/proxy, UCM/topology, haptics, Iris VAAPI, power/udev helpers. Пол�
 таблицы файлов/служб — в [reference](../reference/FILE_MANIFEST.md).
 Публичные компоненты устанавливаются сгенерированными ebuild, приватные входные
 данные — отдельным проверяемым installer. Factory данные не перезаписываются.
+При очистке source cache перед созданием образов сохраняются проверенные
+локальные BSP distfiles: их ebuild имеют RESTRICT=fetch и используют эти архивы
+для повторной установки. Обычные скачиваемые distfiles и временные сборки удаляются;
+Portage metadata и world сохраняются.
 
 Текущий аппаратный export уже сохранён в `private/phone-hardware`:594 файла,
 без биометрических шаблонов и SSH-ключей. Он содержит проверенный профиль/firmware
