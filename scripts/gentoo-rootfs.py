@@ -221,7 +221,7 @@ EMERGE_DEFAULT_OPTS="--jobs=1 --autounmask=n"
         for key in re.findall(r'^(\w+)=', settings, re.M):
             previous = re.sub(r'^' + key + r'=.*\n?', '', previous, flags=re.M)
         self.write('/etc/portage/make.conf', previous.rstrip() + '\n' + settings)
-        self.write('/etc/portage/package.use/vermeer', '''media-libs/mesa wayland vulkan opengl gles2
+        self.write('/etc/portage/package.use/vermeer', '''media-libs/mesa wayland vulkan opengl -llvm
 media-video/ffmpeg vaapi
 media-libs/gstreamer introspection
 media-libs/gst-plugins-base introspection

@@ -102,6 +102,9 @@ ACCEPT_LICENSE="*"
 `-march=native` под QEMU также не описывает телефон. CHOST исходного stage3
 сохраняется. Ваши пять зеркал и ACCEPT_LICENSE перенесены в make.conf.
 Portage одновременно собирает один пакет, внутри пакета разрешено9 jobs.
+Для Mesa включены Freedreno/Turnip, OpenGL/GLES и Vulkan; ненужный этим драйверам
+LLVM выключен. GLES выбирается Gentoo ebuild через `opengl`, отдельного USE=gles2
+в проверенной версии нет. Это не отключает аппаратное ускорение Adreno или Iris.
 
 ```sh
 ./build-gentoo.sh configure
