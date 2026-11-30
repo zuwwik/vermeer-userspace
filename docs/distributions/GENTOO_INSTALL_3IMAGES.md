@@ -65,6 +65,10 @@ cd /home/vomly/Vermeer-build-rootfs-files
 Probe должен показать `aarch64`, `aarch64-unknown-linux-gnu`, uid0 **в namespace**.
 Это проверено на ПК. Сам ПК остаётся x86_64 с прежней системой.
 
+Полная source build KDE под QEMU занимает много времени. Для закреплённого
+Gentoo GCC предусмотрено [ускорение компиляции на ПК](../build/COMPILER_OFFLOAD.md);
+оно не переносит host библиотеки в ARM64 rootfs и не включает binpkg.
+
 ## 2. Изолированный ARM chroot
 
 Runner создаёт user/mount/PID namespaces, собственный binfmt_misc с QEMU и

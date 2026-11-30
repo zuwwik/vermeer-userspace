@@ -60,7 +60,7 @@ portageq envvar CHOST
 В `/etc/portage/package.use/vermeer`:
 
 ```text
-media-libs/mesa wayland vulkan opengl gles2
+media-libs/mesa wayland vulkan opengl -llvm
 kde-plasma/plasma-meta systemd -elogind bluetooth networkmanager sddm virtualkeyboard
 media-video/pipewire sound-server pipewire-alsa bluetooth
 ```

@@ -23,6 +23,7 @@
 - [Состав, ABI и лицензии пакета](build/HARDWARE_PACKAGE.md)
 - [Перенос BSP в rootfs](build/INSTALLATION.md)
 - [ARM64 chroot на x86_64](build/QEMU_CHROOT.md)
+- [Ускорение Gentoo через matching GCC и distcc](build/COMPILER_OFFLOAD.md)
 - [Быстрая сборка на ПК](build/QUICK_START.md)
 - [Целевой SDK / sysroot](build/SYSROOT.md)
 

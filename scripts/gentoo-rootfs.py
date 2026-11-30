@@ -185,10 +185,22 @@ class Gentoo:
             shm.mkdir(parents=True, exist_ok=True)
             run(['mount', '-t', 'tmpfs', '-o', 'nosuid,nodev,noexec,mode=1777', 'tmpfs', shm])
             mounted.append(shm)
+            offload = os.environ.get('VERMEER_DISTCC') == '1'
+            if offload:
+                from compiler_offload import validate
+                client = validate(self.root)
+                target = self.root / 'usr/lib/distcc/bin'
+                target.mkdir(parents=True, exist_ok=True)
+                run(['mount', '--bind', client, target])
+                mounted.append(target)
             environment = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
                            'HOME': '/root', 'USER': 'root', 'LOGNAME': 'root',
                            'LANG': 'C.UTF-8', 'TERM': os.environ.get('TERM', 'dumb'),
                            'QEMU_CPU': self.c.get('qemu_cpu', 'cortex-a76')}
+            if offload:
+                environment.update(FEATURES='distcc', DISTCC_HOSTS='127.0.0.1:3633/' + str(self.c['make_jobs']),
+                                   DISTCC_DIR='/run/vermeer-distcc',
+                                   EMERGE_DEFAULT_OPTS='--jobs=2 --load-average=' + str(len(os.sched_getaffinity(0))) + ' --autounmask=n')
             for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
                          'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'):
                 if name in os.environ:

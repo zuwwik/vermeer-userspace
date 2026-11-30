@@ -39,3 +39,6 @@ root-tree во время сборки. Перед внешней SDK-копие
 
 QEMU проверяет userspace ABI и сборку. Он не эмулирует CAMSS/ADSP/GPU телефона
 и не подтверждает работу драйверов на Vermeer.
+
+Для source build Gentoo доступен [matching compiler backend на ПК](COMPILER_OFFLOAD.md).
+Он выносит компиляцию C/C++ из QEMU, сохраняя целевую ARM64 среду и Portage sandbox.

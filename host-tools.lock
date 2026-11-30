@@ -13,5 +13,42 @@
     "version": "4.0.49",
     "license": "GPL-3.0-or-later",
     "source": "https://gitweb.gentoo.org/repo/gentoo.git/tree/sys-fs/mtools/Manifest"
+  },
+  "gcc-offload-source": {
+    "url": "https://gcc.gnu.org/pub/gcc/snapshots/16-20260926/gcc-16-20260926.tar.xz",
+    "size": 99133088,
+    "sha512": "80a9e020117407a9d0f50a1e155dae31bae3472565d8084696fb20c61d33780645db3880f854537ea79a33d672f6edde7a34c9e20443de5e5f3e4ec7d0db09f6",
+    "license": "GPL-3.0-or-later"
+  },
+  "gcc-offload-patches": {
+    "url": "https://distfiles.gentoo.org/distfiles/65/gcc-16.2.0-patches-1.tar.xz",
+    "size": 22984,
+    "sha512": "121cabc9a2d0249fb8b3b11185fee4c7f2466b2b460ff7ac0722aec185ba4afb23470cc7592adc2e73bb5f4a6f44ae0155b038b47b18961ecc669f223b1f4f3a",
+    "license": "GPL-3.0-or-later"
+  },
+  "binutils-offload-source": {
+    "url": "https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz",
+    "size": 29034716,
+    "sha512": "3126a1064374d8da40d4d70630c204ed1e75d542c447d53fca9778c7ceff095c28e9b445e15a313fef9729082d7966471ee6b5b715d479aa6d568528743e1d98",
+    "license": "GPL-3.0-or-later"
+  },
+  "binutils-offload-patches": {
+    "url": "https://distfiles.gentoo.org/pub/proj/toolchain/binutils/patches/binutils-2.47-patches-1.tar.xz",
+    "size": 9736,
+    "sha512": "82986da3abcc0e751d0dcd8df1615688906d7d5b01490969fe4afbc4b400c79b6eb35afd09c56668f930e67082ec751895a635af42021a9162f3fcaa84eda11b",
+    "license": "GPL-3.0-or-later"
+  },
+  "distcc-offload-source": {
+    "url": "https://github.com/distcc/distcc/releases/download/v3.4/distcc-3.4.tar.gz",
+    "size": 1239519,
+    "sha512": "de09329fdfa25e08a9b9529190ddaa9ceccb34c8655692edb86f367a8db4a71b750c6e928cb8e5a670f51fbbc02fd1c8524f72e01b3ebaacc1106dc676d18eef",
+    "license": "GPL-2.0-or-later"
+  },
+  "offload-gentoo-aux": {
+    "sys-devel/gcc/files/gcc-13-fix-cross-fixincludes.patch": "ca9625001f0a10826d75691fdba35ca5783ed2f80e605b935785f8dc7591b0e650dca28bf1fc7e688e27547dddc7ab38232459b4f1865ed10a148978d0e09703",
+    "sys-devel/distcc/files/distcc-3.0-xinetd.patch": "1c0aa31606e1ce828ad52c9fff672d9e13a00494b8a3441095aca101d76f0f296308e359330a85745e2c60533eb1dcf82cea3feff2d0a3154b204d56735f0d14",
+    "sys-devel/distcc/files/distcc-3.2_rc1-socks5.patch": "707b6ad02bb7ff1507cfbfbb4cee673d5f0dc776006e9b7e801deabccf05c6057b33ea43c6a3ddd1756b8d07ff1d5e3087b635f15285195ba795b8679ebdc860",
+    "sys-devel/distcc/files/distcc-3.4-fix-dcc_gcc_rewrite_fqn-corruption.patch": "dd729bdec51da0d7d06379c4038b8df88900f7b2255d34d5e06ce6fdb349a2b32b264a4d05788ac558233a6379ab5f28baae4a29882e6857acbfc4dfeced143f",
+    "sys-devel/distcc/files/distcc-3.4-rewrite-chost.patch": "9573211d5bb2ae606af2d1ba19a78f7d7498e7755f6a922d7c544f5c9daae3e0463438739958e59f7b25fcc13615723d83fe4d3a1e2f6fc4997c6680f9ac9f81"
   }
 }
