@@ -295,21 +295,25 @@ env-update
             self.state['pillow_bootstrapped'] = True
             self.save()
         rust_mask = self.root / 'etc/portage/package.mask/00-vermeer-rust-bootstrap'
-        if not self.state.get('rust_bootstrapped'):
-            # Seed the resolver with the source-built compiler required by
-            # librsvg, before it selects a bootstrap chain to the newest slot.
-            rust_mask.parent.mkdir(exist_ok=True)
-            rust_mask.write_text('>=dev-lang/rust-1.93\n')
-            self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot',
-                         '=dev-lang/rust-1.92.0_p1-r1'])
-            self.state['rust_bootstrapped'] = True
-            self.save()
-        rust_mask.unlink(missing_ok=True)
-        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--update', '--deep', '--newuse', '@world'])
         if not (self.root / 'var/db/repos/vermeer-bootstrap/dev-lang/go-bootstrap').is_dir():
             if platform.machine() == 'aarch64':
                 raise ValueError('Prepare the source-built Go bootstrap on the build PC with scripts/prepare-go-bootstrap.py')
             run([sys.executable, PROJECT / 'scripts/prepare-go-bootstrap.py', '--rootfs', self.root])
+        rust_seed = []
+        if not self.state.get('rust_bootstrapped'):
+            # Keep independent applications in the same graph as the source
+            # compiler bootstrap, so Portage can schedule both concurrently.
+            rust_mask.parent.mkdir(exist_ok=True)
+            rust_mask.write_text('>=dev-lang/rust-1.93\n')
+            rust_seed = ['=dev-lang/rust-1.92.0_p1-r1']
+        else:
+            rust_mask.unlink(missing_ok=True)
+        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--update', '--deep',
+                     '--newuse', '--oneshot', *rust_seed, '@world', *PACKAGES])
+        if rust_seed:
+            self.state['rust_bootstrapped'] = True
+            self.save()
+        rust_mask.unlink(missing_ok=True)
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', 'dev-lang/go-bootstrap'])
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace', *PACKAGES])
         if bootstrap.exists():
