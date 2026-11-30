@@ -258,6 +258,7 @@ www-client/firefox-bin wayland
         self.write('/etc/portage/profile/package.use.stable.mask', '~dev-lang/rust-1.90.0 -mrustc-bootstrap\n')
         self.write('/etc/portage/package.env/vermeer-bootstrap', 'dev-lang/mrustc vermeer-mrustc\n')
         self.write('/etc/portage/env/vermeer-mrustc', 'export CC="${CHOST}-gcc"\nexport CXX="${CHOST}-g++"\nexport RUSTC_ARCH=aarch64\n')
+        self.configure_rust_bootstrap()
         self.write('/etc/hostname', c['hostname'] + '\n')
         self.write('/etc/hosts', '127.0.0.1 localhost\n127.0.1.1 ' + c['hostname'] + '\n::1 localhost\n')
         self.write('/etc/timezone', c['timezone'] + '\n')
@@ -286,7 +287,16 @@ env-update
             self.chroot(['/usr/sbin/useradd', '-m', '-U', '-u', str(c['uid']), '-G', 'wheel,users', '-s', '/bin/bash', c['username']])
         self.chroot(['/usr/sbin/chpasswd', '-e'], input='root:' + hashes['root'] + '\n' + c['username'] + ':' + hashes['user'] + '\n', text=True)
 
+    def configure_rust_bootstrap(self):
+        self.write('/etc/portage/package.env/vermeer-rust-bootstrap',
+                   '=dev-lang/rust-1.90.0-r1 vermeer-rust-bootstrap\n')
+        self.write('/etc/portage/env/vermeer-rust-bootstrap', 'export LLVM_LINK_SHARED=1\n')
+
     def packages(self):
+        self.configure_rust_bootstrap()
+        llvm_config = '/usr/lib/llvm/20/bin/llvm-config'
+        if (self.root / llvm_config.lstrip('/')).is_file():
+            self.chroot([llvm_config, '--link-shared', '--libs', '--system-libs', 'aarch64', 'bpf'])
         self.remove_generic_firmware()
         # Bootstrap the documented Pillow -> Harfbuzz -> GLib -> docutils cycle.
         bootstrap = self.root / 'etc/portage/package.use/00-vermeer-bootstrap'
