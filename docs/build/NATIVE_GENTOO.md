@@ -44,7 +44,7 @@ cd /home/vomly/Vermeer-build-rootfs-files
 Если он уже работает, второй экземпляр не создаётся. Контроллер поддерживает
 compiler service, ждёт native worker и после успешного завершения packages/
 flatpak забирает результат на ПК. Затем автоматически продолжаются kernel,
-SDK/BSP, finalize, U-Boot и создание образов. Сам контроллер ничего не прошивает.
+SDK/BSP, firmware, finalize, U-Boot и создание образов. Сам контроллер ничего не прошивает.
 
 Native worker — системный service телефона `vermeer-gentoo-native`. Он временно
 блокирует suspend, имеет Nice5 и MemoryHigh8GiB. Телефон следует держать на
@@ -75,6 +75,15 @@ Portage вызывается с `--usepkg=n --getbinpkg=n`. Firefox остаёт
 как указано в исходном `Gentoo install.md`; системные пакеты собираются ebuild.
 Firmware и TA — отдельные требуемые устройством данные, а не замена исходников
 драйверов. Публичный kernel/DTS сохраняет модем включённым.
+
+Общий `sys-kernel/linux-firmware` не входит в целевой набор. Перед packages
+он удаляется из рабочей копии и @world, если остался после предыдущего запуска,
+и маскируется повторная установка. После BSP этап firmware закрепляет только
+проверенные файлы из private/phone-hardware. Export учитывает активный
+firmware_class.path и включает GPU SQE/GMU, ADSP/CDSP, Iris, Wi-Fi/Bluetooth и TA.
+Хеши фиксируются в `/usr/share/vermeer/firmware-manifest.json`; finalize и images
+проверяют соответствие снимку и отсутствие общего пакета. Чужой firmware в образ
+не подставляется при неполном export: этап останавливается.
 
 Готовый `dev-lang/rust-bin` замаскирован. Rust1.90 собирается через source
 bootstrap mRustc; для этого точечно разрешён ARM64 snapshot mRustc и bootstrap

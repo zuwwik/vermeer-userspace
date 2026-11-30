@@ -19,7 +19,7 @@ import urllib.request
 import uuid
 
 PROJECT = Path(__file__).resolve().parents[1]
-PHASES = ('fetch', 'extract', 'configure', 'packages', 'flatpak', 'kernel', 'sdk', 'bsp', 'finalize', 'uboot', 'images')
+PHASES = ('fetch', 'extract', 'configure', 'packages', 'flatpak', 'kernel', 'sdk', 'bsp', 'firmware', 'finalize', 'uboot', 'images')
 PACKAGES = [
     'kde-plasma/plasma-meta', 'gui-apps/sddm', 'kde-apps/gwenview', 'www-client/firefox-bin',
     'kde-apps/dragon', 'kde-apps/ark', 'app-arch/unrar', 'dev-vcs/git', 'kde-apps/kate',
@@ -30,7 +30,7 @@ PACKAGES = [
     'sys-fs/btrfs-progs', 'sys-kernel/dracut', 'sys-apps/zram-generator', 'sys-auth/fprintd',
     'media-libs/libva', 'media-video/libva-utils', 'media-video/ffmpeg',
     'media-libs/libv4l', 'dev-util/vulkan-tools', 'dev-python/pygobject',
-    'sys-kernel/linux-firmware', 'net-wireless/wireless-regdb',
+    'net-wireless/wireless-regdb',
     'media-libs/gst-plugins-base', 'media-plugins/gst-plugins-meta',
     'dev-build/meson', 'dev-build/ninja', 'dev-build/cmake', 'dev-util/pkgconf',
     'dev-libs/glib', 'dev-libs/libgudev', 'dev-libs/protobuf-c', 'net-libs/libqrtr-glib',
@@ -287,6 +287,7 @@ env-update
         self.chroot(['/usr/sbin/chpasswd', '-e'], input='root:' + hashes['root'] + '\n' + c['username'] + ':' + hashes['user'] + '\n', text=True)
 
     def packages(self):
+        self.remove_generic_firmware()
         # Bootstrap the documented Pillow -> Harfbuzz -> GLib -> docutils cycle.
         bootstrap = self.root / 'etc/portage/package.use/00-vermeer-bootstrap'
         if not self.state.get('pillow_bootstrapped'):
@@ -335,6 +336,22 @@ env-update
         for app in ('org.telegram.desktop', 'com.github.wwmm.easyeffects'):
             self.chroot(['/usr/bin/flatpak', '--system', 'remote-info', '--arch=aarch64', 'flathub', app])
             self.chroot(['/usr/bin/flatpak', '--system', 'install', '--noninteractive', '--arch=aarch64', 'flathub', app])
+
+    def remove_generic_firmware(self):
+        self.chroot(['/usr/bin/emerge', '--deselect', 'sys-kernel/linux-firmware'])
+        if any((self.root / 'var/db/pkg/sys-kernel').glob('linux-firmware-*')):
+            self.chroot(['/usr/bin/emerge', '--unmerge', '--ask=n', 'sys-kernel/linux-firmware'])
+        self.write('/etc/portage/package.mask/vermeer-firmware',
+                   '# Firmware is supplied by the verified device export.\nsys-kernel/linux-firmware\n')
+
+    def firmware(self):
+        from firmware_inputs import install, load
+        if 'bsp' not in self.state['completed']:
+            raise ValueError('Install the BSP before pinning device firmware')
+        private = PROJECT / self.c['private_hardware']
+        records = load(private)
+        self.remove_generic_firmware()
+        install(self.root, records)
 
     def bsp(self):
         bundle = PROJECT / self.c['bsp_bundle']
@@ -410,9 +427,13 @@ env-update
              '--input', private, '--manifest', private / 'inputs.json'])
 
     def finalize(self):
+        from firmware_inputs import load, verify
+        verify(self.root, load(PROJECT / self.c['private_hardware']))
         kernel = (PROJECT / self.c['kernel_set']).resolve()
         release = (kernel / 'kernelrelease').read_text().strip()
         config = (kernel / 'kernel.config').read_text().splitlines()
+        if 'CONFIG_EXTRA_FIRMWARE=""' not in config:
+            raise ValueError('Use filesystem firmware from the device export, without embedded firmware')
         boot_drivers = ('BTRFS_FS', 'BLK_DEV_SD', 'SCSI_UFSHCD', 'SCSI_UFSHCD_PLATFORM',
                         'SCSI_UFS_QCOM', 'PHY_QCOM_QMP_UFS', 'PINCTRL_SM8550',
                         'REGULATOR_QCOM_RPMH', 'DEVTMPFS')
@@ -573,6 +594,8 @@ print('BSP runtime library resolution: PASS')
         temporary.replace(image)
 
     def images(self):
+        from firmware_inputs import load, verify
+        verify(self.root, load(PROJECT / self.c['private_hardware']))
         from importlib.util import module_from_spec, spec_from_file_location
         spec = spec_from_file_location('vermeer_host_tools', PROJECT / 'scripts/fetch-host-tools.py')
         host_tools = module_from_spec(spec)

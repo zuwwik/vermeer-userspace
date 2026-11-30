@@ -144,7 +144,7 @@ ARM64/glibc Plasma/systemd профиль по актуальному списк
 Packages обновляет @world и устанавливает Plasma, SDDM/Breeze, Gwenview, Firefox-bin,
 Dragon, Ark, unrar, Git, Kate, Kitty, Dolphin, Plasma System Monitor, KCalc,
 qBittorrent, sudo/nano/fastfetch, NetworkManager/BlueZ, PipeWire/WirePlumber,
-firmware/regdb, developer dependencies аппаратной поддержки.
+wireless-regdb и developer dependencies аппаратной поддержки.
 [Firefox-bin доступен для ARM64](https://packages.gentoo.org/packages/www-client/firefox-bin).
 Пакеты должны проходить обычный Portage dependency/USE resolver; скрипт не
 отключает collision-protect и не маскирует ошибки сборки.
@@ -175,6 +175,7 @@ Zram настроен на12288MiB логического объёма с zstd; 
 ./build-gentoo.sh kernel
 ./build-gentoo.sh sdk
 ./build-gentoo.sh bsp
+./build-gentoo.sh firmware
 ```
 
 Старый Image #16 не содержит Btrfs. Kernel собирает отдельный профиль с built-in
@@ -200,11 +201,19 @@ SSC/libssc/proxy, UCM/topology, haptics, Iris VAAPI, power/udev helpers. Пол�
 для повторной установки. Обычные скачиваемые distfiles и временные сборки удаляются;
 Portage metadata и world сохраняются.
 
-Текущий аппаратный export уже сохранён в `private/phone-hardware`:594 файла,
+Текущий аппаратный export уже сохранён в `private/phone-hardware`:596 файлов,
 без биометрических шаблонов и SSH-ключей. Он содержит проверенный профиль/firmware
 из реально используемых путей, не выбирает слот по старому имени каталога.
 Не публикуйте его. Скрипт `scripts/export-private-hardware.py` можно запустить
 через root SSH на **этом же** настроенном Vermeer для повторного capture.
+
+Локальный export подготовьте до sdk. После bsp этап firmware закрепляет
+сохранённые файлы (в текущем наборе170), включая рабочие ADSP/CDSP и
+GPU SQE/GMU; проверяет SHA256 и удаляет общий `sys-kernel/linux-firmware`, если
+он попал в рабочую копию раньше. Обновления регуляторной базы Wi-Fi остаются
+за `net-wireless/wireless-regdb`. Перед finalize и созданием img firmware
+повторно сверяется с локальным снимком; неподходящий или неполный набор
+не заменяется общим пакетом.
 
 ## 6. Финализация и U-Boot
 

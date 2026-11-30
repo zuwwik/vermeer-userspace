@@ -12,6 +12,7 @@
 | 5. Приложения | Plasma/Breeze/SDDM и запрошенные KDE apps, Firefox-bin, qBittorrent; Telegram/EasyEffects Flatpak |
 | 6. Загрузочный набор | Btrfs kernel + совпадающие modules, DTB, UAPI |
 | 7. BSP | Новый glibc SDK → native hardware builds/packages; private firmware/profile/TA/calibration отдельно |
+| Firmware | Только проверенный export текущего Vermeer; общий linux-firmware удаляется, SHA256 сверяется перед img |
 | 8. Rootfs проверки | PID1/ABI/libs, fstab UUID, права, services enabled; без настроек KDE из Nura |
 | 9. U-Boot и три img | version2/initramfs, SHA; mkfs только файлов; компактные Android sparse .img |
 | 10. Проверка телефона | отдельный согласованный boot test; flash/GPT не автоматизировать |
