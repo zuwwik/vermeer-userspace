@@ -289,6 +289,17 @@ env-update
             self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', 'dev-python/pillow'])
             self.state['pillow_bootstrapped'] = True
             self.save()
+        rust_mask = self.root / 'etc/portage/package.mask/00-vermeer-rust-bootstrap'
+        if not self.state.get('rust_bootstrapped'):
+            # Seed the resolver with the source-built compiler required by
+            # librsvg, before it selects a bootstrap chain to the newest slot.
+            rust_mask.parent.mkdir(exist_ok=True)
+            rust_mask.write_text('>=dev-lang/rust-1.93\n')
+            self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot',
+                         '=dev-lang/rust-1.92.0_p1-r1'])
+            self.state['rust_bootstrapped'] = True
+            self.save()
+        rust_mask.unlink(missing_ok=True)
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--update', '--deep', '--newuse', '@world'])
         if not (self.root / 'var/db/repos/vermeer-bootstrap/dev-lang/go-bootstrap').is_dir():
             if platform.machine() == 'aarch64':

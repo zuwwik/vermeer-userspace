@@ -65,7 +65,7 @@ def start_remote(worker):
 from pathlib import Path
 p=Path({worker['remote_project']!r})
 assert (p/'.vermeer-native-rootfs').is_file()
-hosts={worker['host_address']!r}+':3633/9 localhost/3'
+hosts={worker['host_address']!r}+':3633/9 localhost/'+str({int(worker.get('local_slots', 3))})
 subprocess.run(['systemd-run','--unit=vermeer-gentoo-native','--collect',
  '--property=WorkingDirectory='+str(p),'--property=StandardOutput=append:'+str(p/'build/gentoo-image/native-pipeline.log'),
  '--property=StandardError=inherit','--property=Nice=5','--property=MemoryHigh=8G',
@@ -81,7 +81,7 @@ def mapped(argv):
     run([*prefix, *argv])
 
 
-def collect(worker, work, marker):
+def collect(worker, work, marker, require_complete=True):
     root = work / 'root-tree/@'
     if root.is_symlink() or not root.resolve().is_relative_to(work.resolve()):
         raise ValueError('Invalid local rootfs directory')
@@ -93,19 +93,22 @@ def collect(worker, work, marker):
              origin + 'state.json', work / 'state.json.native'])
         state = json.loads((work / 'state.json.native').read_text())
         old = json.loads((work / 'state.json').read_text())
-        if state['configuration'] != old['configuration'] or not {'packages', 'flatpak'} <= set(state['completed']):
+        if state['configuration'] != old['configuration']:
             raise ValueError('Native checkpoint does not match this rootfs configuration')
+        if require_complete and not {'packages', 'flatpak'} <= set(state['completed']):
+            raise ValueError('The native package phases have not finished')
         backup = work / 'native-backup' / time.strftime('%Y%m%d-%H%M%S')
         backup.parent.mkdir(exist_ok=True)
         mapped(['cp', '-a', '--reflink=auto', root, backup])
         # Only the dedicated local build tree is reconciled. Keep its previous
         # version outside root-tree so it cannot enter the filesystem image.
-        mapped(['rsync', '-aHAXz', '--numeric-ids', '--protect-args', '--delete-delay',
+        options = '-aHAXz' if require_complete else '-aHAX'
+        mapped(['rsync', options, '--numeric-ids', '--protect-args', '--delete-delay',
                 '--rsh=' + transport, origin + 'root-tree/@/', str(root) + '/'])
         run(['rsync', '-az', '--protect-args', '--rsh=' + transport,
              origin + 'logs/', str(work / 'logs') + '/'])
         (work / 'state.json.native').replace(work / 'state.json')
-        worker['phase'] = 'collected'
+        worker['phase'] = 'collected' if require_complete else 'returned-to-pc'
         worker['collected'] = time.time()
         marker.write_text(json.dumps(worker, indent=2) + '\n')
         marker.replace(work / 'native-worker-last.json')
@@ -113,7 +116,7 @@ def collect(worker, work, marker):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', nargs='?', choices=['start', 'status', 'controller'], default='start')
+    parser.add_argument('action', nargs='?', choices=['start', 'status', 'controller', 'pc', 'pc-controller'], default='start')
     local = PROJECT / 'config.gentoo-image.local.json'
     parser.add_argument('--config', type=Path, default=local if local.exists() else PROJECT / 'gentoo-image.example.json')
     args = parser.parse_args()
@@ -133,10 +136,33 @@ def main():
         else:
             print((work / 'state.json').read_text())
         return
-    if args.action == 'start':
-        command = [sys.executable, str(PROJECT / 'scripts/continue-gentoo.py'), 'controller', '--config', str(args.config.resolve())]
+    if args.action in ('start', 'pc'):
+        if args.action == 'pc' and active(UNIT):
+            command_line = subprocess.check_output(['systemctl', '--user', 'show', UNIT,
+                '-p', 'ExecStart', '--value'], text=True)
+            if not worker or ' pc-controller ' in command_line:
+                print('The PC build or return transfer is already running.')
+                return
+            run(['systemctl', '--user', 'stop', UNIT])
+        action = 'pc-controller' if args.action == 'pc' else 'controller'
+        command = [sys.executable, str(PROJECT / 'scripts/continue-gentoo.py'), action, '--config', str(args.config.resolve())]
         start_unit(UNIT, command, work, 'pipeline-controller.log')
         return
+    if worker and args.action == 'pc-controller':
+        stopped = remote(worker, f'''import json,subprocess
+from pathlib import Path
+p=Path({worker['remote_project']!r})
+assert (p/'.vermeer-native-rootfs').is_file()
+if subprocess.run(['systemctl','is-active','--quiet','vermeer-gentoo-native']).returncode==0:
+    subprocess.run(['systemctl','stop','vermeer-gentoo-native'],check=True)
+active=subprocess.run(['systemctl','is-active','--quiet','vermeer-gentoo-native']).returncode==0
+assert not active
+print(json.dumps({{'stopped':True}}))
+''')
+        print(json.dumps(stopped), flush=True)
+        collect(worker, work, marker, require_complete=False)
+        subprocess.run(['systemctl', '--user', 'stop', 'vermeer-gentoo-compiler'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        worker = None
     if worker:
         start_unit('vermeer-gentoo-compiler', [sys.executable, str(PROJECT / 'scripts/run-gentoo-offload.py'),
                    '--server-only', '--listen', worker['host_address'], '--allow', worker['worker_address'],
