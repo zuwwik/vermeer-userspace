@@ -30,3 +30,36 @@ def validate(root):
         if Path(relative).is_absolute() or '..' in Path(relative).parts or not path.is_symlink() or os.readlink(path) != expected:
             raise ValueError('Compiler offload alias changed: ' + relative)
     return TOOLS / 'distcc-offload/client'
+
+
+def prepare_client(root, client):
+    directory = root / 'run/vermeer-distcc-bin'
+    directory.mkdir(parents=True, exist_ok=True)
+    wrapper = directory / 'distcc'
+    wrapper.write_text('''#!/bin/sh
+# Root configure checks and Portage workers share group-writable locks.
+umask 002
+compiler=${0##*/}
+if [ "$compiler" != distcc ]; then
+    set -- "$compiler" "$@"
+fi
+set -f
+old_ifs=$IFS
+IFS=:
+compiler_path=
+separator=
+for directory in $PATH; do
+    [ "$directory" = /usr/lib/distcc/bin ] && continue
+    compiler_path=$compiler_path$separator$directory
+    separator=:
+done
+IFS=$old_ifs
+PATH=$compiler_path
+export PATH
+exec /run/vermeer-distcc-client/distcc "$@"
+''')
+    wrapper.chmod(0o755)
+    for path in client.iterdir():
+        if path.is_symlink():
+            (directory / path.name).symlink_to(os.readlink(path))
+    return directory

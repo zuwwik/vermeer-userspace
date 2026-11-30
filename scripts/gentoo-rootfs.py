@@ -188,11 +188,16 @@ class Gentoo:
             mounted.append(shm)
             offload = os.environ.get('VERMEER_DISTCC') == '1'
             if offload:
-                from compiler_offload import validate
+                from compiler_offload import prepare_client, validate
                 client = validate(self.root)
+                raw_client = self.root / 'run/vermeer-distcc-client'
+                raw_client.mkdir(parents=True, exist_ok=True)
+                run(['mount', '--bind', client, raw_client])
+                mounted.append(raw_client)
+                wrappers = prepare_client(self.root, client)
                 target = self.root / 'usr/lib/distcc/bin'
                 target.mkdir(parents=True, exist_ok=True)
-                run(['mount', '--bind', client, target])
+                run(['mount', '--bind', wrappers, target])
                 mounted.append(target)
             environment = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
                            'HOME': '/root', 'USER': 'root', 'LOGNAME': 'root',
