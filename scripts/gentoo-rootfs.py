@@ -205,7 +205,7 @@ class Gentoo:
                            'QEMU_CPU': self.c.get('qemu_cpu', 'cortex-a76')}
             if offload:
                 environment.update(FEATURES='distcc', DISTCC_HOSTS=os.environ.get('VERMEER_DISTCC_HOSTS', '127.0.0.1:3633/' + str(self.c['make_jobs'])),
-                                   DISTCC_DIR='/run/vermeer-distcc',
+                                   DISTCC_DIR='/var/tmp/portage/.distcc',
                                    EMERGE_DEFAULT_OPTS='--jobs=2 --load-average=' + str(len(os.sched_getaffinity(0))) + ' --autounmask=n')
             for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
                          'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'):
