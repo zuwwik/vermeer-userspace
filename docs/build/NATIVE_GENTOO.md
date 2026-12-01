@@ -68,6 +68,57 @@ Native worker — системный service телефона `vermeer-gentoo-na
 и обновляет только выделенное дерево сборки. Файл native-worker-last.json
 содержит сведения о завершённом переносе.
 
+После успешного packages при обычном завершении не копируются временные
+каталоги `/var/tmp/portage`: установленные пакеты и их база уже находятся в
+rootfs. Исходные архивы, локальный Go bootstrap и Flatpak переносятся.
+Режим досрочного возврата `pc` сохраняет и незавершённые рабочие каталоги.
+
+## Закончить сборку и получить образы
+
+Если packages уже завершён, достаточно той же команды:
+
+```sh
+cd /home/vomly/Vermeer-build-rootfs-files
+./continue-gentoo.sh
+```
+
+Она повторно не собирает завершённые этапы. Отдельно запускать rsync, kernel,
+BSP или images не требуется. Телефон должен оставаться доступен по SSH до
+окончания переноса; затем оставшаяся работа выполняется на ПК.
+
+В другом терминале можно смотреть состояние и общий журнал:
+
+```sh
+cd /home/vomly/Vermeer-build-rootfs-files
+./continue-gentoo.sh status
+tail -n 30 -f build/gentoo-image/pipeline-controller.log
+```
+
+Выход из просмотра через Ctrl+C сборку не останавливает. Готовность означает
+наличие `images` в completed и успешную проверку хешей:
+
+```sh
+cd /home/vomly/Vermeer-build-rootfs-files/build/gentoo-image/images
+sha256sum -c SHA256SUMS
+```
+
+Здесь появятся Android sparse образы `linux_boot.img`, `gentoo_root.img`,
+`gentoo_home.img` и `manifest.json`. Распакованные размеры файловых систем —
+1 GiB, 12 GiB и 512 MiB соответственно; размеры будущих разделов не задают
+размер образов. На первом запуске root/home расширяются до размера своих
+разделов. Создание и проверка образов не являются проверкой загрузки телефона.
+
+## Ошибка Bubblewrap на этапе Flatpak
+
+Сообщение `bwrap: Failed to make / slave: Invalid argument` возникало, когда
+корень chroot был обычным каталогом, а не точкой монтирования. Runner теперь
+делает bind-mount этого каталога на себя внутри приватного mount namespace,
+проверяет запуск Bubblewrap и после установки выполняет
+`flatpak repair --system --reinstall-all`. Sandbox остаётся включённым.
+После исправления достаточно повторить только flatpak: completed packages
+сохраняется. В текущей рабочей копии ошибочный checkpoint Flatpak уже снят
+перед повторным запуском; вручную редактировать state.json не требуется.
+
 ## Политика исходников и bootstrap
 
 Portage вызывается с `--usepkg=n --getbinpkg=n`. Firefox остаётся запрошенным

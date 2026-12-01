@@ -157,6 +157,10 @@ class Gentoo:
     def chroot(self, argv, **kw):
         mounted = []
         try:
+            # Bubblewrap needs the chroot root to be a mount point so it can
+            # change propagation inside its own mount namespace.
+            run(['mount', '--bind', self.root, self.root])
+            mounted.append(self.root)
             for name, source in (('dev', '/dev'), ('sys', '/sys')):
                 target = self.root / name
                 target.mkdir(exist_ok=True)
@@ -324,10 +328,14 @@ env-update
         self.chroot(['/usr/bin/emerge', '--info'], stdout=(self.work / 'emerge-info.txt').open('w'))
 
     def flatpak(self):
+        self.chroot(['/usr/bin/bwrap', '--ro-bind', '/', '/', '/bin/true'])
         self.chroot(['/usr/bin/flatpak', '--system', 'remote-add', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
         for app in ('org.telegram.desktop', 'com.github.wwmm.easyeffects'):
             self.chroot(['/usr/bin/flatpak', '--system', 'remote-info', '--arch=aarch64', 'flathub', app])
             self.chroot(['/usr/bin/flatpak', '--system', 'install', '--noninteractive', '--arch=aarch64', 'flathub', app])
+        self.chroot(['/usr/bin/flatpak', 'repair', '--system', '--reinstall-all'])
+        for app in ('org.telegram.desktop', 'com.github.wwmm.easyeffects'):
+            self.chroot(['/usr/bin/flatpak', '--system', 'info', '--arch=aarch64', app])
 
     def remove_generic_firmware(self):
         self.chroot(['/usr/bin/emerge', '--deselect', 'sys-kernel/linux-firmware'])

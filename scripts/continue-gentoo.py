@@ -103,7 +103,9 @@ def collect(worker, work, marker, require_complete=True):
         # Only the dedicated local build tree is reconciled. Keep its previous
         # version outside root-tree so it cannot enter the filesystem image.
         options = '-aHAXz' if require_complete else '-aHAX'
+        filters = ['--exclude=/var/tmp/portage/***'] if require_complete else []
         mapped(['rsync', options, '--numeric-ids', '--protect-args', '--delete-delay',
+                '--info=progress2', *filters,
                 '--rsh=' + transport, origin + 'root-tree/@/', str(root) + '/'])
         run(['rsync', '-az', '--protect-args', '--rsh=' + transport,
              origin + 'logs/', str(work / 'logs') + '/'])
