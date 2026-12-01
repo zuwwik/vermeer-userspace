@@ -115,8 +115,9 @@ ACCEPT_LICENSE="*"
 Для Mesa включены Freedreno/Turnip, OpenGL/GLES и Vulkan; ненужный этим драйверам
 LLVM выключен. GLES выбирается Gentoo ebuild через `opengl`, отдельного USE=gles2
 в проверенной версии нет. Это не отключает аппаратное ускорение Adreno или Iris.
-LLVM может потребоваться отдельно для source-built Rust; его отключение в Mesa
-относится к графическому backend. Go bootstrap также производится из исходников.
+LLVM может требоваться отдельным пакетам и инструментам; его отключение в Mesa
+относится к графическому backend. Компилятор Rust устанавливается через rust-bin,
+а приложения на Rust собираются из исходников. Go bootstrap также производится из исходников.
 
 ```sh
 ./build-gentoo.sh configure

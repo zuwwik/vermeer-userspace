@@ -245,7 +245,6 @@ media-video/ffmpeg vaapi
 media-libs/gstreamer introspection
 media-libs/gst-plugins-base introspection
 media-libs/libv4l utils
-=dev-lang/rust-1.90.0-r1 mrustc-bootstrap
 kde-plasma/plasma-meta systemd -elogind bluetooth networkmanager sddm virtualkeyboard -webengine
 media-video/pipewire sound-server pipewire-alsa bluetooth pulseaudio -modemmanager -libcamera
 www-client/firefox-bin wayland
@@ -253,12 +252,8 @@ www-client/firefox-bin wayland
         network_flags = '-bluetooth -modemmanager' if c.get('disable_modem', False) else 'bluetooth modemmanager'
         self.write('/etc/portage/package.use/vermeer-modem', 'net-misc/networkmanager ' + network_flags + '\n')
         self.write('/etc/portage/package.accept_keywords/vermeer-apps',
-                   'net-p2p/qbittorrent ~arm64\nnet-libs/libtorrent-rasterbar ~arm64\nsys-apps/zram-generator ~arm64\n=dev-lang/mrustc-0.12.0_p20261018 ~arm64\n')
-        self.write('/etc/portage/package.mask/vermeer-source', 'dev-lang/rust-bin\n')
-        self.write('/etc/portage/profile/package.use.stable.mask', '~dev-lang/rust-1.90.0 -mrustc-bootstrap\n')
-        self.write('/etc/portage/package.env/vermeer-bootstrap', 'dev-lang/mrustc vermeer-mrustc\n')
-        self.write('/etc/portage/env/vermeer-mrustc', 'export CC="${CHOST}-gcc"\nexport CXX="${CHOST}-g++"\nexport RUSTC_ARCH=aarch64\n')
-        self.configure_rust_bootstrap()
+                   'net-p2p/qbittorrent ~arm64\nnet-libs/libtorrent-rasterbar ~arm64\nsys-apps/zram-generator ~arm64\n')
+        self.write('/etc/portage/package.mask/vermeer-source', 'dev-lang/rust\n')
         self.write('/etc/hostname', c['hostname'] + '\n')
         self.write('/etc/hosts', '127.0.0.1 localhost\n127.0.1.1 ' + c['hostname'] + '\n::1 localhost\n')
         self.write('/etc/timezone', c['timezone'] + '\n')
@@ -287,16 +282,7 @@ env-update
             self.chroot(['/usr/sbin/useradd', '-m', '-U', '-u', str(c['uid']), '-G', 'wheel,users', '-s', '/bin/bash', c['username']])
         self.chroot(['/usr/sbin/chpasswd', '-e'], input='root:' + hashes['root'] + '\n' + c['username'] + ':' + hashes['user'] + '\n', text=True)
 
-    def configure_rust_bootstrap(self):
-        self.write('/etc/portage/package.env/vermeer-rust-bootstrap',
-                   '=dev-lang/rust-1.90.0-r1 vermeer-rust-bootstrap\n')
-        self.write('/etc/portage/env/vermeer-rust-bootstrap', 'export LLVM_LINK_SHARED=1\n')
-
     def packages(self):
-        self.configure_rust_bootstrap()
-        llvm_config = '/usr/lib/llvm/20/bin/llvm-config'
-        if (self.root / llvm_config.lstrip('/')).is_file():
-            self.chroot([llvm_config, '--link-shared', '--libs', '--system-libs', 'aarch64', 'bpf'])
         self.remove_generic_firmware()
         # Bootstrap the documented Pillow -> Harfbuzz -> GLib -> docutils cycle.
         bootstrap = self.root / 'etc/portage/package.use/00-vermeer-bootstrap'
@@ -310,21 +296,17 @@ env-update
             if platform.machine() == 'aarch64':
                 raise ValueError('Prepare the source-built Go bootstrap on the build PC with scripts/prepare-go-bootstrap.py')
             run([sys.executable, PROJECT / 'scripts/prepare-go-bootstrap.py', '--rootfs', self.root])
-        rust_seed = []
-        if not self.state.get('rust_bootstrapped'):
-            # Keep independent applications in the same graph as the source
-            # compiler bootstrap, so Portage can schedule both concurrently.
-            rust_mask.parent.mkdir(exist_ok=True)
-            rust_mask.write_text('>=dev-lang/rust-1.93\n')
-            rust_seed = ['=dev-lang/rust-1.92.0_p1-r1']
-        else:
-            rust_mask.unlink(missing_ok=True)
-        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--update', '--deep',
-                     '--newuse', '--oneshot', *rust_seed, '@world', *PACKAGES])
-        if rust_seed:
-            self.state['rust_bootstrapped'] = True
-            self.save()
+        self.write('/etc/portage/package.mask/vermeer-source',
+                   'dev-lang/rust\n')
         rust_mask.unlink(missing_ok=True)
+
+        self.chroot(['/usr/bin/emerge', '--usepkg=n',
+                     '--getbinpkg=n', '--noreplace',
+                     'dev-lang/rust-bin'])
+
+        self.chroot(['/usr/bin/emerge', '--usepkg=n',
+                     '--getbinpkg=n', '--update', '--deep',
+                     '--newuse', '--oneshot', '@world', *PACKAGES])
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', 'dev-lang/go-bootstrap'])
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace', *PACKAGES])
         if bootstrap.exists():
