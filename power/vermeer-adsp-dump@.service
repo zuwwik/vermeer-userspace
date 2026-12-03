@@ -3,6 +3,8 @@ Description=Capture ADSP diagnostic dump %i
 
 [Service]
 Type=oneshot
+StateDirectory=vermeer-diagnostics
+StateDirectoryMode=0700
 ExecStart=/usr/local/libexec/vermeer-adsp-dump %i
 TimeoutStartSec=45
 UMask=0077
