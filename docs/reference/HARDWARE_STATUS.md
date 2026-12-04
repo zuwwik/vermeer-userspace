@@ -50,8 +50,10 @@ after that boot.
 Known boot warnings remain for a PMIC probe and audio device-link ordering.
 Known log limitations: a single GMU fenced-register delay was observed without
 a GPU reset or hang during the media checks. Android still reports cgroup-v1
-policy limitations on the cgroup-v2 host. The newly integrated release image
-has not been created or boot-tested; the Zstd row describes the previous image
-that was actually booted. Short tests do not establish overnight stability.
+policy limitations on the cgroup-v2 host. The new Waydroid/Obsidian release
+passed offline filesystem/data checks, sparse-image checks and comparison of
+extracted files with the build tree. Full-image boot validation is pending;
+the current kernel and generic initramfs have booted successfully. Short tests
+do not establish overnight stability.
 
 [Отдельный репозиторий статуса](https://github.com/zuwwik/vermeer-linux-status).
