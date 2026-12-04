@@ -135,6 +135,8 @@ The installer validates hashes and ELF bounds, updates both property files, and
 uses fsync plus atomic replacement for each file. It requires a stopped container
 and saves rollback data under `/var/backups/vermeer-codec2-*`. Preserve the camera and sensor bridges,
 and the native MSM gralloc above. Restart the container and user session.
+Runtime files receive mode `0644`, or `0755` for executables, independently of
+the checkout's umask. Android init rejects service files writable by the group.
 Do not replace a library while a process has it mapped. To roll back, stop the
 session and container, restore the previous versions of these files and
 properties, then start Waydroid again.

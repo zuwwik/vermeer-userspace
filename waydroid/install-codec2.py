@@ -81,7 +81,8 @@ def main():
         destination = overlay / path.relative_to(source)
         if not destination.parent.resolve().is_relative_to(overlay):
             raise ValueError('Destination escapes the overlay: ' + str(destination))
-        files.append((destination, data, stat.S_IMODE(path.stat().st_mode)))
+        mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
+        files.append((destination, data, mode))
     properties = dict(line.split('=', 1) for line in (here / 'codec2.properties').read_text().splitlines()
                       if line and not line.startswith('#'))
     config = configparser.ConfigParser(interpolation=None)
