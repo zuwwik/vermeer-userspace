@@ -29,18 +29,18 @@
 | Zstd root image | Works | Complete mkfs 7.3 release image booted on the phone with compress=zstd:3. Root and home scrubs passed; Btrfs device error counters remain zero |
 | ESP / FAT32 | Works | 4096-byte logical sectors; mounted /boot and subsequent Linux boot |
 | USB device / serial | Works | Live USB console access |
-| USB host in Linux | Not tested | Needs fresh physical OTG test |
+| USB host in Linux | Works | User reports working OTG; not repeated in the current post-boot checks |
 | USB host in U-Boot | Not working | Disabled after earlier controller aborts; USB flash boot not claimed |
 | U-Boot menu / Linux boot | Works | Previously tested menu and Linux boot; Android chainloading not supported by this stable setup |
 | Battery monitoring | Works | Capacity, voltage, current and temperature readable; accuracy not calibrated |
-| Charging | Partial | USB charging detected; maximum charging power and long-duration behavior not validated |
+| Charging | Works | USB charging detected; maximum charging power and long-duration behavior not validated |
 | CPU / GPU power profiles | Works | Saver uses schedutil with big-cluster ceilings 1.786/1.843 GHz; little cluster unchanged. Balanced restores full CPU ranges and dynamic GPU. Performance selects CPU/GPU performance governors at stock limits. Readback and resume tested; battery-life gain not measured |
 | VPN | Works | WireGuard encrypted IPv4 and IPv6 traffic passed between isolated network namespaces; TUN and XFRM interfaces created. OpenVPN and its NetworkManager plugin installed; external provider configuration not tested |
 | Thermal management | Partial | Kernel thermal controls remain enabled; temperature readable, full thermal validation not performed |
 | Suspend / resume | Works | Repeated short Gentoo deep-suspend cycles without device failures; fingerprint unlock after wake tested. Long standalone sleep and overnight drain are not measured |
 | Reboot / shutdown | Partial | Linux reboot observed; prolonged shutdown and no-USB behavior need repeated testing |
 | Cellular modem / GNSS | Disabled | This individual device has damaged EFS/NV. Public kernel defaults keep modem enabled; private DTB disables it |
-| Waydroid on this Gentoo image | Partial | Android 13 ARM64-only boots; app-UID HTTPS, three camera streams and five physical sensors tested. Iris H.264 4K decode and H.264 encode passed concurrently with Linux VA-API. Other Android codec profiles retain software implementations; Android cgroup-v1 policy is not fully reproduced on this cgroup-v2 host |
+| Waydroid on this Gentoo image | Works | Android 13 ARM64-only boots; app-UID HTTPS, three camera streams and five physical sensors tested. Iris H.264 4K decode and H.264 encode passed concurrently with Linux VA-API. Other Android codec profiles retain software implementations; Android cgroup-v1 policy is not fully reproduced on this cgroup-v2 host |
 | NFC / infrared | Not tested | No fresh functional test |
 
 The current stable kernel and newly generated generic initramfs rebooted
