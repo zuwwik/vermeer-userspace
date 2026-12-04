@@ -1,0 +1,23 @@
+--- a/greeter/greeterapp.cpp
++++ b/greeter/greeterapp.cpp
+@@ -273,6 +273,10 @@
+         handleScreen(screen);
+     }
+     connect(this, &UnlockApp::screenAdded, this, &UnlockApp::handleScreen);
++
++    if (!m_noLock && !m_delayedLockTimer) {
++        m_authenticators->startAuthenticating();
++    }
+ }
+ 
+ void UnlockApp::handleScreen(QScreen *screen)
+@@ -493,6 +497,9 @@
+     for (PlasmaQuick::QuickViewSharedEngine *view : std::as_const(m_views)) {
+         QQmlProperty lockProperty(view->rootObject(), QStringLiteral("locked"));
+         lockProperty.write(true);
++    }
++    if (!m_noLock) {
++        m_authenticators->startAuthenticating();
+     }
+ }
+ 

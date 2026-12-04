@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -74,6 +75,40 @@ def mtools():
         subprocess.run(['make', 'install'], cwd=source, check=True)
     subprocess.run([str(binary), '-V'], check=True)
     return binary.parent
+
+
+def btrfs_tools():
+    """Avoid mkfs 7.0's corrupt incompressible extents with --rootdir --compress."""
+    executable = shutil.which('mkfs.btrfs')
+    if executable:
+        version = subprocess.check_output([executable, '--version'], text=True)
+        match = re.search(r'v(\d+)\.(\d+)', version)
+        if match and tuple(map(int, match.groups())) >= (7, 1):
+            return Path(executable).parent
+    item = json.loads((ROOT / 'host-tools.lock').read_text())['btrfs-progs']
+    output = ROOT / 'build/host-tools'
+    output.mkdir(parents=True, exist_ok=True)
+    archive = output / item['url'].rsplit('/', 1)[1]
+    if not archive.exists():
+        temporary = archive.with_suffix('.part')
+        with urllib.request.urlopen(item['url'], timeout=60) as response, temporary.open('wb') as stream:
+            shutil.copyfileobj(response, stream)
+        temporary.replace(archive)
+    if hashlib.sha512(archive.read_bytes()).hexdigest() != item['sha512']:
+        raise ValueError('btrfs-progs source checksum mismatch')
+    prefix = output / ('btrfs-progs-' + item['version'] + '-local')
+    if not all((prefix / 'bin' / name).is_file() for name in ('mkfs.btrfs', 'btrfs')):
+        source = output / ('btrfs-progs-v' + item['version'])
+        if not source.exists():
+            subprocess.run(['tar', '-xf', str(archive), '-C', str(output)], check=True)
+        subprocess.run(['./configure', '--prefix=' + str(prefix), '--disable-documentation',
+                        '--disable-python', '--disable-convert', '--disable-libudev',
+                        '--disable-zoned'], cwd=source, check=True)
+        subprocess.run(['make', '-j2', 'mkfs.btrfs', 'btrfs'], cwd=source, check=True)
+        (prefix / 'bin').mkdir(parents=True, exist_ok=True)
+        for name in ('mkfs.btrfs', 'btrfs'):
+            shutil.copy2(source / name, prefix / 'bin' / name)
+    return prefix / 'bin'
 
 
 if __name__ == '__main__':

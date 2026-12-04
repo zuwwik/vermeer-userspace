@@ -1,0 +1,50 @@
+--- a/src/device.c
++++ b/src/device.c
+@@ -102,6 +102,7 @@
+   SessionData     *_session;
+ 
+   gboolean         local_storage_checked;
++  gboolean         is_suspended;
+ 
+   guint            verify_stop_wait_timeout_id;
+ 
+@@ -501,6 +502,10 @@
+   GError *error = NULL;
+ 
+   fp_device_resume_finish (FP_DEVICE (source_obj), res, &error);
++  FprintDevice *rdev = g_task_get_source_object (task);
++  FprintDevicePrivate *priv = fprint_device_get_instance_private (rdev);
++
++  priv->is_suspended = FALSE;
+   if (error)
+     g_task_return_error (task, error);
+   else
+@@ -518,6 +523,7 @@
+   /* Just forward to libfprint. */
+ 
+   task = g_task_new (rdev, NULL, callback, user_data);
++  priv->is_suspended = TRUE;
+   fp_device_suspend (priv->dev, NULL, suspend_cb, task);
+ }
+ 
+@@ -969,7 +975,7 @@
+             }
+         }
+ 
+-      while (priv->current_action != ACTION_NONE)
++      while (priv->current_action != ACTION_NONE || priv->is_suspended)
+         g_main_context_iteration (NULL, TRUE);
+ 
+       /* The session may have disappeared at this point if the device
+@@ -1172,6 +1178,11 @@
+       while (priv->current_action != ACTION_NONE)
+         g_main_context_iteration (NULL, TRUE);
+     }
++
++  /* libfprint rejects close while suspended. Keep the claim until resume
++   * instead of losing its owner while the device is still open. */
++  while (priv->is_suspended)
++    g_main_context_iteration (NULL, TRUE);
+ 
+   session = session_data_get (priv);
+ 

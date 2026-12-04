@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Resumable Gentoo ARM64 preparation and three offline filesystem images."""
 import argparse
+import configparser
 import ctypes
 import errno
 import fcntl
@@ -23,14 +24,19 @@ PHASES = ('fetch', 'extract', 'configure', 'packages', 'flatpak', 'kernel', 'sdk
 PACKAGES = [
     'kde-plasma/plasma-meta', 'gui-apps/sddm', 'kde-apps/gwenview', 'www-client/firefox-bin',
     'kde-apps/dragon', 'kde-apps/ark', 'app-arch/unrar', 'dev-vcs/git', 'kde-apps/kate',
-    'x11-terms/kitty', 'kde-apps/dolphin', 'kde-plasma/plasma-systemmonitor', 'kde-apps/kcalc',
+    'kde-apps/dolphin', 'kde-plasma/plasma-systemmonitor', 'kde-apps/kcalc',
     'net-p2p/qbittorrent', 'sys-apps/flatpak', 'app-admin/sudo', 'app-editors/nano',
     'app-misc/fastfetch', 'net-misc/networkmanager', 'net-misc/dhcpcd', 'net-misc/openssh', 'net-wireless/bluez',
     'media-video/pipewire', 'media-video/wireplumber', 'media-libs/alsa-ucm-conf', 'media-sound/alsa-utils',
-    'sys-fs/btrfs-progs', 'sys-kernel/dracut', 'sys-apps/zram-generator', 'sys-auth/fprintd',
+    'sys-fs/btrfs-progs', 'sys-fs/dosfstools', 'sys-kernel/dracut', 'sys-apps/zram-generator', 'sys-auth/fprintd',
     'media-libs/libva', 'media-video/libva-utils', 'media-video/ffmpeg',
     'media-libs/libv4l', 'dev-util/vulkan-tools', 'dev-python/pygobject',
     'net-wireless/wireless-regdb',
+    'net-wireless/iw', 'sys-auth/rtkit', 'dev-qt/qtvirtualkeyboard:6',
+    'sys-power/power-profiles-daemon', 'kde-plasma/polkit-kde-agent',
+    'dev-libs/feedbackd::vermeer-gentoo',
+    'dev-qt/qtsensors:6', 'dev-qt/qtmultimedia:6', 'media-gfx/exiv2',
+    'kde-frameworks/extra-cmake-modules',
     'media-libs/gst-plugins-base', 'media-plugins/gst-plugins-meta',
     'dev-build/meson', 'dev-build/ninja', 'dev-build/cmake', 'dev-util/pkgconf',
     'dev-libs/glib', 'dev-libs/libgudev', 'dev-libs/protobuf-c', 'net-libs/libqrtr-glib',
@@ -39,6 +45,7 @@ PACKAGES = [
     'dev-qt/qtbase:6', 'dev-qt/qtdeclarative:6', 'dev-qt/qtwayland:6',
     'dev-python/jinja2', 'dev-python/pyyaml', 'dev-python/ply',
 ]
+FLATPAKS = ('org.telegram.desktop', 'com.github.wwmm.easyeffects', 'org.kde.qmlkonsole')
 
 
 def run(argv, **kw):
@@ -255,6 +262,7 @@ www-client/firefox-bin wayland
 ''')
         network_flags = '-bluetooth -modemmanager' if c.get('disable_modem', False) else 'bluetooth modemmanager'
         self.write('/etc/portage/package.use/vermeer-modem', 'net-misc/networkmanager ' + network_flags + '\n')
+        self.write('/etc/portage/package.use/vermeer-wifi', 'net-wireless/wpa_supplicant tkip\n')
         self.write('/etc/portage/package.accept_keywords/vermeer-apps',
                    'net-p2p/qbittorrent ~arm64\nnet-libs/libtorrent-rasterbar ~arm64\nsys-apps/zram-generator ~arm64\n')
         self.write('/etc/portage/package.mask/vermeer-source', 'dev-lang/rust\n')
@@ -263,8 +271,8 @@ www-client/firefox-bin wayland
         self.write('/etc/timezone', c['timezone'] + '\n')
         self.write('/etc/locale.gen', c['locale'] + ' UTF-8\n')
         self.write('/etc/env.d/02locale', 'LANG="' + c['locale'] + '"\n')
-        self.write('/etc/systemd/zram-generator.conf', '[zram0]\nzram-size = ' + str(c['zram_mib']) + '\ncompression-algorithm = zstd\n')
-        self.write('/etc/sddm.conf.d/10-vermeer.conf', '[Theme]\nCurrent=breeze\n')
+        self.write('/etc/systemd/zram-generator.conf', '[zram0]\nzram-size = ' + str(c['zram_mib']) + '\ncompression-algorithm = lzo-rle\n')
+        self.desktop_config()
         self.write('/etc/sudoers.d/10-wheel', '%wheel ALL=(ALL:ALL) ALL\n', 0o440)
         self.chroot(['/bin/bash', '-euc', r'''emerge-webrsync
 eselect news list || [ "$?" -eq 1 ]
@@ -287,6 +295,34 @@ env-update
         self.chroot(['/usr/sbin/chpasswd', '-e'], input='root:' + hashes['root'] + '\n' + c['username'] + ':' + hashes['user'] + '\n', text=True)
 
     def packages(self):
+        self.desktop_config()
+        shutil.copytree(PROJECT / 'portage', self.root / 'var/db/repos/vermeer-gentoo', dirs_exist_ok=True)
+        self.write('/etc/portage/repos.conf/vermeer-gentoo.conf',
+                   '[vermeer-gentoo]\nlocation = /var/db/repos/vermeer-gentoo\nmasters = gentoo\nauto-sync = no\n')
+        self.write('/etc/portage/package.accept_keywords/vermeer-gentoo', '*/*::vermeer-gentoo ~arm64\n')
+        self.write('/etc/portage/package.use/vermeer-feedback',
+                   'dev-libs/feedbackd daemon -vala -introspection -gtk-doc -man\n'
+                   'dev-libs/gmobile -vala -introspection -gtk-doc -man\n')
+        self.write('/etc/portage/package.use/vermeer-wifi', 'net-wireless/wpa_supplicant tkip\n')
+        rebuild = []
+        for atom, patch in (
+            ('sys-auth/fprintd-1.94.3', 'fprintd-1.94.3-infinite-timeout.patch'),
+            ('sys-auth/fprintd-1.94.3', 'fprintd-1.94.3-suspend-release.patch'),
+            ('kde-plasma/kscreenlocker-6.7.6', 'kscreenlocker-6.7-start-authentication.patch'),
+            ('kde-plasma/kscreenlocker-6.7.6', 'kscreenlocker-6.7-resume-authentication.patch'),
+            ('kde-plasma/kwin-6.7.6', 'kwin-6.7-vermeer-auto-brightness.patch'),
+            ('sys-power/power-profiles-daemon-0.30', 'power-profiles-daemon-0.30-qcom-cpufreq.patch'),
+        ):
+            path = '/etc/portage/patches/' + atom + '/' + patch
+            content = (PROJECT / 'patches' / patch).read_text()
+            target = self.root / path.lstrip('/')
+            changed = not target.exists() or target.read_text() != content
+            self.write(path, content)
+            category, version = atom.split('/')
+            installed = self.root / 'var/db/pkg' / category
+            matching = (installed / version).exists() or any(installed.glob(version + '-r*'))
+            if changed and matching and '=' + atom + '*' not in rebuild:
+                rebuild.append('=' + atom + '*')
         self.remove_generic_firmware()
         # Bootstrap the documented Pillow -> Harfbuzz -> GLib -> docutils cycle.
         bootstrap = self.root / 'etc/portage/package.use/00-vermeer-bootstrap'
@@ -308,6 +344,8 @@ env-update
                      '--getbinpkg=n', '--noreplace',
                      'dev-lang/rust-bin'])
 
+        if rebuild:
+            self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', *rebuild])
         self.chroot(['/usr/bin/emerge', '--usepkg=n',
                      '--getbinpkg=n', '--update', '--deep',
                      '--newuse', '--oneshot', '@world', *PACKAGES])
@@ -325,17 +363,51 @@ env-update
         self.chroot(['/usr/sbin/visudo', '-cf', '/etc/sudoers'])
         self.chroot(['/bin/systemctl', 'enable', 'sddm', 'NetworkManager', 'bluetooth', 'fstrim.timer'])
         self.chroot(['/bin/systemctl', 'enable', 'sshd'])
+        self.chroot(['/bin/systemctl', 'enable', 'systemd-resolved', 'systemd-timesyncd'])
+        self.chroot(['/bin/systemctl', 'enable', 'power-profiles-daemon'])
         self.chroot(['/usr/bin/emerge', '--info'], stdout=(self.work / 'emerge-info.txt').open('w'))
 
+    def desktop_config(self):
+        self.write('/etc/locale.conf', 'LANG="' + self.c['locale'] + '"\n')
+        self.write('/etc/xdg/plasmakeyboardrc', '[General]\nvibrationEnabled=true\nvibrationMs=10\n')
+        self.write('/etc/xdg/powerdevilrc', ''.join(
+            f'[{profile}][Display]\nLockBeforeTurnOffDisplay=true\n\n'
+            f'[{profile}][SuspendAndShutdown]\nPowerButtonAction=64\n\n'
+            for profile in ('AC', 'Battery', 'LowBattery')))
+        self.write('/etc/xdg/kscreenlockerrc', '[Daemon]\nLockGrace=0\nLockOnResume=true\n')
+        pam = self.root / 'etc/pam.d/kde-fingerprint'
+        if pam.exists():
+            content = pam.read_text()
+            content = re.sub(r'(pam_fprintd\.so)([^\n]*)',
+                             lambda m: m[1] + re.sub(r'\s+timeout=\S+', '', m[2]) + ' timeout=-1', content)
+            pam.write_text(content)
+        path = self.root / 'etc/sddm.conf'
+        settings = configparser.ConfigParser(interpolation=None)
+        settings.optionxform = str
+        settings.read(path)
+        for section in ('General', 'Theme', 'X11'):
+            if not settings.has_section(section):
+                settings.add_section(section)
+        settings['General']['InputMethod'] = 'qtvirtualkeyboard'
+        settings['General']['GreeterEnvironment'] = 'QT_SCALE_FACTOR=3,QT_IM_MODULE=qtvirtualkeyboard'
+        settings['Theme']['Current'] = 'breeze'
+        settings['X11']['EnableHiDPI'] = 'true'
+        with path.open('w') as stream:
+            settings.write(stream)
+
     def flatpak(self):
+        flatpak = ['/usr/bin/env', 'FLATPAK_GL_DRIVERS=default', '/usr/bin/flatpak']
         self.chroot(['/usr/bin/bwrap', '--ro-bind', '/', '/', '/bin/true'])
-        self.chroot(['/usr/bin/flatpak', '--system', 'remote-add', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
-        for app in ('org.telegram.desktop', 'com.github.wwmm.easyeffects'):
-            self.chroot(['/usr/bin/flatpak', '--system', 'remote-info', '--arch=aarch64', 'flathub', app])
-            self.chroot(['/usr/bin/flatpak', '--system', 'install', '--noninteractive', '--arch=aarch64', 'flathub', app])
-        self.chroot(['/usr/bin/flatpak', 'repair', '--system', '--reinstall-all'])
-        for app in ('org.telegram.desktop', 'com.github.wwmm.easyeffects'):
-            self.chroot(['/usr/bin/flatpak', '--system', 'info', '--arch=aarch64', app])
+        self.chroot([*flatpak, '--system', 'remote-add', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
+        for pattern in ('runtime/org.freedesktop.Platform.GL.nvidia-*/aarch64/*',
+                        'runtime/org.freedesktop.Platform.VAAPI.nvidia/aarch64/*'):
+            self.chroot([*flatpak, '--system', 'mask', pattern])
+        for app in FLATPAKS:
+            self.chroot([*flatpak, '--system', 'remote-info', '--arch=aarch64', 'flathub', app])
+            self.chroot([*flatpak, '--system', 'install', '--noninteractive', '--arch=aarch64', 'flathub', app])
+        self.chroot([*flatpak, 'repair', '--system', '--reinstall-all'])
+        for app in FLATPAKS:
+            self.chroot([*flatpak, '--system', 'info', '--arch=aarch64', app])
 
     def remove_generic_firmware(self):
         self.chroot(['/usr/bin/emerge', '--deselect', 'sys-kernel/linux-firmware'])
@@ -356,18 +428,27 @@ env-update
     def bsp(self):
         bundle = PROJECT / self.c['bsp_bundle']
         manifest = json.loads((bundle / 'manifest.json').read_text())
-        required = {'audio', 'sensors', 'camera', 'fingerprint', 'fingerprint-ui', 'vaapi', 'haptics'}
+        required = {'audio', 'sensors', 'camera', 'plasma-camera', 'fingerprint', 'fingerprint-ui', 'vaapi', 'haptics'}
         if manifest['libc'] != 'glibc' or not required <= set(manifest['components']):
             raise ValueError('Build the full glibc BSP first; see GENTOO_INSTALL_3IMAGES.md')
         if not manifest.get('contains_private_inputs'):
             raise ValueError('Import your verified firmware/profile/TA/calibration before BSP installation')
-        shutil.copytree(bundle / 'packages/gentoo-overlay', self.root / 'var/db/repos/vermeer', dirs_exist_ok=True)
+        overlay = self.root / 'var/db/repos/vermeer'
+        if overlay.is_symlink():
+            raise ValueError('The generated Vermeer repository must not be a symlink')
+        if overlay.exists():
+            if (overlay / 'profiles/repo_name').read_text().strip() != 'vermeer':
+                raise ValueError('Unexpected repository at ' + str(overlay))
+            shutil.rmtree(overlay)
+        shutil.copytree(bundle / 'packages/gentoo-overlay', overlay)
         shutil.copytree(bundle / 'packages/gentoo-distfiles', self.root / 'var/cache/distfiles', dirs_exist_ok=True)
-        self.write('/etc/portage/repos.conf/vermeer.conf', '[vermeer]\nlocation = /var/db/repos/vermeer\nmasters = gentoo\nauto-sync = no\n')
+        self.write('/etc/portage/repos.conf/vermeer.conf', '[vermeer]\nlocation = /var/db/repos/vermeer\nmasters = gentoo\npriority = 100\nauto-sync = no\n')
         self.write('/etc/portage/package.accept_keywords/vermeer', '*/*::vermeer ~arm64\n')
         self.chroot(['/bin/bash', '-euc',
-            "find /var/db/repos/vermeer -name '*.ebuild' -exec ebuild {} manifest \\;\n"
-            'emerge --usepkg=n --getbinpkg=n --noreplace sys-apps/vermeer-bsp\n'])
+            "find /var/db/repos/vermeer -name '*.ebuild' -exec ebuild {} manifest \\;"])
+        atoms = json.loads((bundle / 'packages/gentoo-atoms.json').read_text())
+        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot',
+                     *atoms, 'sys-apps/vermeer-bsp::vermeer'])
         ownership = json.loads((bundle / 'components.json').read_text())
         private_files = [item for item in manifest['files'] if item['path'] not in ownership]
         private_bundle = self.work / 'private-bundle'
@@ -381,7 +462,7 @@ env-update
                     target.symlink_to(item['symlink'])
             else:
                 shutil.copy2(source, target)
-        private_manifest = {**manifest, 'files': private_files}
+        private_manifest = {**manifest, 'components': [], 'files': private_files}
         (private_bundle / 'manifest.json').write_text(json.dumps(private_manifest, indent=2) + '\n')
         run([sys.executable, PROJECT / 'scripts/install.py', '--bundle', private_bundle,
              '--rootfs', self.root, '--replace-existing'])
@@ -399,7 +480,7 @@ env-update
     def sdk(self):
         sdk = self.work / 'sdk'
         sdk.mkdir(exist_ok=True)
-        for name in ('usr/include', 'usr/lib', 'usr/lib64', 'usr/share/pkgconfig', 'lib', 'lib64'):
+        for name in ('usr/include', 'usr/lib', 'usr/lib64', 'usr/share', 'lib', 'lib64'):
             source = self.root / name
             if source.is_symlink():
                 destination = sdk / name
@@ -418,6 +499,8 @@ env-update
         c['components'] = [name for name in c['components'] if name != 'waydroid']
         if 'usb' not in c['components']:
             c['components'].append('usb')
+        if 'plasma-camera' not in c['components']:
+            c['components'].append('plasma-camera')
         config = self.work / 'bsp-config.json'
         config.write_text(json.dumps(c, indent=2) + '\n')
         self.chroot(['/usr/bin/python3', '/opt/vermeer-build-rootfs-files/scripts/build.py',
@@ -427,6 +510,9 @@ env-update
              '--input', private, '--manifest', private / 'inputs.json'])
 
     def finalize(self):
+        self.desktop_config()
+        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace',
+                     *PACKAGES, 'sys-apps/vermeer-bsp::vermeer'])
         from firmware_inputs import load, verify
         verify(self.root, load(PROJECT / self.c['private_hardware']))
         kernel = (PROJECT / self.c['kernel_set']).resolve()
@@ -448,6 +534,7 @@ env-update
         self.chroot(['/sbin/depmod', release])
         self.chroot(['/usr/bin/env', 'DRACUT_NO_MKNOD=1', '/usr/bin/dracut', '--force',
                      '--no-hostonly', '--no-hostonly-cmdline', '--no-kernel', '--add', 'btrfs',
+                     '--install', '/usr/lib/firmware/qcom/a740_sqe.fw /usr/lib/firmware/qcom/gmu_gen70200.bin /usr/lib/firmware/qcom/sm8550/a740_zap.mbn',
                      '--kver', release, '/boot/initramfs.img'])
         self.initramfs_devices(boot / 'initramfs.img')
         if not 0 < (boot / 'initramfs.img').stat().st_size <= 128 * 1024 * 1024:
@@ -496,9 +583,16 @@ WantedBy=multi-user.target
                      'vermeer-camera-compat.service', 'vermeer-audio-hotplug.path',
                      'pipewire.socket', 'pipewire-pulse.socket', 'wireplumber.service'])
         self.chroot(['/bin/systemctl', 'enable', 'vermeer-grow-filesystems.service'])
+        self.chroot(['/bin/systemctl', 'enable', 'systemd-resolved', 'systemd-timesyncd', 'power-profiles-daemon'])
         self.chroot(['/bin/systemctl', 'enable', 'vermeer-usb-serial.service', 'serial-getty@ttyGS0.service'])
+        self.chroot(['/usr/bin/glib-compile-schemas', '/usr/share/glib-2.0/schemas'])
         if self.c.get('disable_modem', False):
             self.chroot(['/bin/systemctl', 'mask', 'ModemManager.service'])
+            self.write('/etc/wireplumber/wireplumber.conf.d/55-vermeer-no-modem-audio.conf',
+                       'monitor.alsa.rules = [\n  {\n'
+                       '    matches = [ { device.name = "alsa_card.platform-sound" } ]\n'
+                       '    actions = { update-props = { api.acp.disable-pro-audio = true } }\n'
+                       '  }\n]\n')
         self.chroot(['/sbin/ldconfig'])
         dependencies = json.loads((PROJECT / self.c['bsp_bundle'] / 'dependencies.json').read_text())
         libraries = ['/' + name for name, needed in dependencies.items() if needed and
@@ -563,11 +657,19 @@ print('BSP runtime library resolution: PASS')
         home = self.work / 'home-tree'
         home.mkdir(exist_ok=True)
         if user_home.exists():
-            shutil.copytree(user_home, home / self.c['username'], dirs_exist_ok=True, symlinks=True)
+            destination = home / self.c['username']
+            for source in user_home.rglob('*'):
+                target = destination / source.relative_to(user_home)
+                if source.is_symlink() and target.is_symlink():
+                    if not target.parent.resolve().is_relative_to(home.resolve()):
+                        raise ValueError('Home template symlink parent escapes the build tree')
+                    target.unlink()
+            shutil.copytree(user_home, destination, dirs_exist_ok=True, symlinks=True)
             shutil.rmtree(user_home)
         os.chown(home / self.c['username'], self.c['uid'], self.c['uid'])
         for path in home.rglob('*'):
             os.chown(path, self.c['uid'], self.c['uid'], follow_symlinks=False)
+        self.write('/etc/resolv.conf', '')
         self.state['kernelrelease'] = release
 
     def initramfs_devices(self, image):
@@ -601,7 +703,8 @@ print('BSP runtime library resolution: PASS')
         host_tools = module_from_spec(spec)
         spec.loader.exec_module(host_tools)
         local_tools = host_tools.mtools()
-        os.environ['PATH'] = str(local_tools) + os.pathsep + os.environ.get('PATH', '')
+        btrfs_tools = host_tools.btrfs_tools()
+        os.environ['PATH'] = os.pathsep.join((str(btrfs_tools), str(local_tools), os.environ.get('PATH', '')))
         for command in ('mkfs.btrfs', 'mkfs.vfat', 'mcopy', 'img2simg', 'fsck.fat', 'btrfs'):
             if not shutil.which(command):
                 raise ValueError('Install host image tool before continuing: ' + command)
@@ -625,9 +728,11 @@ print('BSP runtime library resolution: PASS')
                 os.fchmod(stream.fileno(), 0o600)
                 stream.truncate(int(size) * 1024 * 1024)
         run(['mkfs.btrfs', '-K', '-U', ids['root'], '-L', 'gentoo_root',
-             '--rootdir', self.root.parent, '--subvol', 'default:@', '--compress', 'zstd:3', raw])
+             '--rootdir', self.root.parent, '--subvol', 'default:@', '--compress', 'zstd:3', '--shrink', raw])
         run(['mkfs.btrfs', '-K', '-U', ids['home'], '-L', 'gentoo_home', '--rootdir', self.work / 'home-tree', home])
-        run(['mkfs.vfat', '-F', '32', '-i', ids['boot'], '-n', 'LINUX_BOOT', boot])
+        if raw.stat().st_size > int(self.c['root_image_mib']) * 1024 * 1024:
+            raise ValueError('Compressed rootfs exceeds root_image_mib; increase it before creating flash images')
+        run(['mkfs.vfat', '-F', '32', '-S', '4096', '-s', '1', '-i', ids['boot'], '-n', 'LINUX_BOOT', boot])
         boot_tree = self.work / 'boot-tree/EFI/vermeer/linux'
         boot_tree.mkdir(parents=True, exist_ok=True)
         for name in ('Image.gz', 'sm8550-xiaomi-vermeer.dtb', 'initramfs.img'):
@@ -639,8 +744,8 @@ print('BSP runtime library resolution: PASS')
             '\nlinux_dtb_sha256=' + hash_file(boot_tree / 'sm8550-xiaomi-vermeer.dtb') +
             '\nlinux_initrd_sha256=' + hash_file(boot_tree / 'initramfs.img') + '\n')
         run(['mcopy', '-i', boot, '-s', str(boot_tree.parents[2] / 'EFI'), '::/'])
-        run(['btrfs', 'check', '--readonly', raw])
-        run(['btrfs', 'check', '--readonly', home])
+        run(['btrfs', 'check', '--readonly', '--check-data-csum', raw])
+        run(['btrfs', 'check', '--readonly', '--check-data-csum', home])
         run(['fsck.fat', '-n', boot])
         expected = ((raw, ids['root']), (home, ids['home']),
                     (boot, ids['boot'][:4] + '-' + ids['boot'][4:]))

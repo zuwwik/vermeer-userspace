@@ -1,0 +1,170 @@
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -93,6 +93,7 @@
+   'ppd-action-amdgpu-dpm.c',
+   'ppd-driver-intel-pstate.c',
+   'ppd-driver-amd-pstate.c',
++  'ppd-driver-qcom-cpufreq.c',
+   'ppd-driver-platform-profile.c',
+   'ppd-driver-placeholder.c',
+   'ppd-driver-fake.c',
+--- a/src/power-profiles-daemon.c
++++ b/src/power-profiles-daemon.c
+@@ -143,6 +143,7 @@
+ #include "ppd-driver-platform-profile.h"
+ #include "ppd-driver-intel-pstate.h"
+ #include "ppd-driver-amd-pstate.h"
++#include "ppd-driver-qcom-cpufreq.h"
+ #include "ppd-driver-fake.h"
+ 
+ typedef GType (*GTypeGetFunc) (void);
+@@ -153,6 +154,7 @@
+   ppd_driver_platform_profile_get_type,
+   ppd_driver_intel_pstate_get_type,
+   ppd_driver_amd_pstate_get_type,
++  ppd_driver_qcom_cpufreq_get_type,
+ 
+   /* Generic profile driver */
+   ppd_driver_placeholder_get_type,
+--- /dev/null
++++ b/src/ppd-driver-qcom-cpufreq.c
+@@ -0,0 +1,129 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#define G_LOG_DOMAIN "QcomCpufreqDriver"
++
++#include "ppd-driver-qcom-cpufreq.h"
++#include "ppd-utils.h"
++
++struct _PpdDriverQcomCpufreq {
++  PpdDriverCpu parent_instance;
++  GPtrArray *governors;
++  PpdProfile active_profile;
++};
++
++G_DEFINE_TYPE (PpdDriverQcomCpufreq, ppd_driver_qcom_cpufreq, PPD_TYPE_DRIVER_CPU)
++
++static PpdProbeResult
++ppd_driver_qcom_cpufreq_probe (PpdDriver *driver)
++{
++  PpdDriverQcomCpufreq *self = PPD_DRIVER_QCOM_CPUFREQ (driver);
++  g_autofree char *base = ppd_utils_get_sysfs_path ("/sys/devices/system/cpu/cpufreq");
++  g_autoptr(GDir) directory = g_dir_open (base, 0, NULL);
++  const char *name;
++
++  if (!directory)
++    return PPD_PROBE_RESULT_FAIL;
++  g_ptr_array_set_size (self->governors, 0);
++  while ((name = g_dir_read_name (directory))) {
++    g_autofree char *driver_path = NULL;
++    g_autofree char *available_path = NULL;
++    g_autofree char *driver_name = NULL;
++    g_autofree char *available = NULL;
++    g_auto(GStrv) words = NULL;
++
++    if (!g_str_has_prefix (name, "policy"))
++      continue;
++    driver_path = g_build_filename (base, name, "scaling_driver", NULL);
++    available_path = g_build_filename (base, name, "scaling_available_governors", NULL);
++    if (!g_file_get_contents (driver_path, &driver_name, NULL, NULL) ||
++        g_strcmp0 (g_strchomp (driver_name), "qcom-cpufreq-hw") != 0 ||
++        !g_file_get_contents (available_path, &available, NULL, NULL))
++      return PPD_PROBE_RESULT_FAIL;
++    words = g_strsplit_set (available, " \t\r\n", -1);
++    if (!g_strv_contains ((const char * const *) words, "schedutil") ||
++        !g_strv_contains ((const char * const *) words, "powersave") ||
++        !g_strv_contains ((const char * const *) words, "performance"))
++      return PPD_PROBE_RESULT_FAIL;
++    g_ptr_array_add (self->governors, g_build_filename (base, name, "scaling_governor", NULL));
++  }
++  return self->governors->len ? PPD_PROBE_RESULT_SUCCESS : PPD_PROBE_RESULT_FAIL;
++}
++
++static gboolean
++ppd_driver_qcom_cpufreq_activate_profile (PpdDriver *driver, PpdProfile profile,
++                                         PpdProfileActivationReason reason, GError **error)
++{
++  PpdDriverQcomCpufreq *self = PPD_DRIVER_QCOM_CPUFREQ (driver);
++  g_autoptr(GPtrArray) previous = g_ptr_array_new_with_free_func (g_free);
++  const char *governor;
++
++  (void) reason;
++  switch (profile) {
++  case PPD_PROFILE_POWER_SAVER: governor = "powersave"; break;
++  case PPD_PROFILE_BALANCED: governor = "schedutil"; break;
++  case PPD_PROFILE_PERFORMANCE: governor = "performance"; break;
++  default:
++    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Unsupported CPU profile");
++    return FALSE;
++  }
++  for (guint i = 0; i < self->governors->len; i++) {
++    char *value = NULL;
++    if (!g_file_get_contents (g_ptr_array_index (self->governors, i), &value, NULL, error))
++      return FALSE;
++    g_ptr_array_add (previous, g_strchomp (value));
++  }
++  for (guint i = 0; i < self->governors->len; i++) {
++    if (!ppd_utils_write (g_ptr_array_index (self->governors, i), governor, error)) {
++      for (guint j = 0; j < i; j++) {
++        g_autoptr(GError) rollback_error = NULL;
++        if (!ppd_utils_write (g_ptr_array_index (self->governors, j),
++                              g_ptr_array_index (previous, j), &rollback_error))
++          g_warning ("Cannot restore CPU governor: %s", rollback_error->message);
++      }
++      return FALSE;
++    }
++  }
++  self->active_profile = profile;
++  return TRUE;
++}
++
++static gboolean
++ppd_driver_qcom_cpufreq_prepare_to_sleep (PpdDriver *driver, gboolean start, GError **error)
++{
++  PpdDriverQcomCpufreq *self = PPD_DRIVER_QCOM_CPUFREQ (driver);
++  return start || ppd_driver_qcom_cpufreq_activate_profile (driver, self->active_profile,
++                                                          PPD_PROFILE_ACTIVATION_REASON_RESUME, error);
++}
++
++static GObject *
++ppd_driver_qcom_cpufreq_constructor (GType type, guint n_params, GObjectConstructParam *params)
++{
++  GObject *object = G_OBJECT_CLASS (ppd_driver_qcom_cpufreq_parent_class)->constructor (type, n_params, params);
++  g_object_set (object, "driver-name", "qcom-cpufreq", "profiles", PPD_PROFILE_ALL, NULL);
++  return object;
++}
++
++static void
++ppd_driver_qcom_cpufreq_finalize (GObject *object)
++{
++  g_ptr_array_unref (PPD_DRIVER_QCOM_CPUFREQ (object)->governors);
++  G_OBJECT_CLASS (ppd_driver_qcom_cpufreq_parent_class)->finalize (object);
++}
++
++static void
++ppd_driver_qcom_cpufreq_class_init (PpdDriverQcomCpufreqClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  PpdDriverClass *driver_class = PPD_DRIVER_CLASS (klass);
++  object_class->constructor = ppd_driver_qcom_cpufreq_constructor;
++  object_class->finalize = ppd_driver_qcom_cpufreq_finalize;
++  driver_class->probe = ppd_driver_qcom_cpufreq_probe;
++  driver_class->activate_profile = ppd_driver_qcom_cpufreq_activate_profile;
++  driver_class->prepare_to_sleep = ppd_driver_qcom_cpufreq_prepare_to_sleep;
++}
++
++static void
++ppd_driver_qcom_cpufreq_init (PpdDriverQcomCpufreq *self)
++{
++  self->governors = g_ptr_array_new_with_free_func (g_free);
++  self->active_profile = PPD_PROFILE_BALANCED;
++}
+--- /dev/null
++++ b/src/ppd-driver-qcom-cpufreq.h
+@@ -0,0 +1,7 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#pragma once
++
++#include "ppd-driver-cpu.h"
++
++#define PPD_TYPE_DRIVER_QCOM_CPUFREQ (ppd_driver_qcom_cpufreq_get_type ())
++G_DECLARE_FINAL_TYPE (PpdDriverQcomCpufreq, ppd_driver_qcom_cpufreq, PPD, DRIVER_QCOM_CPUFREQ, PpdDriverCpu)

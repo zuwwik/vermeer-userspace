@@ -1,0 +1,126 @@
+--- a/greeter/greeterapp.cpp
++++ b/greeter/greeterapp.cpp
+@@ -142,8 +142,10 @@
+     noninteractive.push_back(
+         std::make_unique<PamAuthenticator>(QStringLiteral(KSCREENLOCKER_PAM_SMARTCARD_SERVICE), KUser().loginName(), PamAuthenticator::Smartcard));
+     m_authenticators = new PamAuthenticators(std::move(interactive), std::move(noninteractive), this);
+-    connect(m_logindIntegration, &LogindIntegration::prepareForSleep, m_authenticators, [this] {
+-        m_authenticators->cancel();
++    connect(m_logindIntegration, &LogindIntegration::prepareForSleep, m_authenticators, [this](bool start) {
++        if (!start && !m_noLock) {
++            m_authenticators->resumeNoninteractive();
++        }
+     });
+     initialize();
+ 
+--- a/greeter/pamauthenticators.h
++++ b/greeter/pamauthenticators.h
+@@ -49,6 +49,7 @@
+     Q_SIGNAL void stateChanged();
+     Q_INVOKABLE void startAuthenticating();
+     Q_INVOKABLE void stopAuthenticating();
++    void resumeNoninteractive();
+ 
+     // these properties delegate to the interactive authenticator
+     bool isBusy() const;
+--- a/greeter/pamauthenticators.cpp
++++ b/greeter/pamauthenticators.cpp
+@@ -153,6 +153,16 @@
+     setState(AuthenticatorsState::Authenticating);
+ }
+ 
++void PamAuthenticators::resumeNoninteractive()
++{
++    if (d->graceLocked) {
++        return;
++    }
++    for (auto &&noninteractive : d->noninteractive) {
++        noninteractive->resumeAuthenticating();
++    }
++}
++
+ void PamAuthenticators::stopAuthenticating()
+ {
+     qCDebug(KSCREENLOCKER_GREET) << "PamAuthenticators: stopping authenticators";
+--- a/greeter/pamauthenticator.h
++++ b/greeter/pamauthenticator.h
+@@ -69,6 +69,7 @@
+ 
+ public Q_SLOTS:
+     void tryUnlock();
++    void resumeAuthenticating();
+     void respond(const QByteArray &response);
+     void cancel();
+ 
+--- a/greeter/pamauthenticator.cpp
++++ b/greeter/pamauthenticator.cpp
+@@ -12,6 +12,7 @@
+ #include <QEventLoop>
+ #include <QMetaMethod>
+ #include <QThread>
++#include <QTimer>
+ #include <security/pam_appl.h>
+ 
+ #include "kscreenlocker_greet_logging.h"
+@@ -43,6 +44,7 @@
+     Q_DISABLE_COPY_MOVE(PamWorker)
+     void start(const QString &service, const QString &user);
+     void authenticate();
++    void resumeAuthenticating();
+     void startFailedDelay(uint useconds);
+ 
+ Q_SIGNALS:
+@@ -72,6 +74,7 @@
+     std::chrono::steady_clock::time_point m_nextAttemptAllowedTime;
+     int m_result = -1;
+     QString m_service;
++    QTimer *m_resumeTimer;
+ };
+ 
+ int PamWorker::converse(int n, const struct pam_message **msg, struct pam_response **resp, void *data)
+@@ -168,6 +171,10 @@
+     , m_conv({&PamWorker::converse, this})
+     , m_nextAttemptAllowedTime(std::chrono::steady_clock::now())
+ {
++    m_resumeTimer = new QTimer(this);
++    m_resumeTimer->setSingleShot(true);
++    connect(m_resumeTimer, &QTimer::timeout, this, &PamWorker::resumeAuthenticating);
++    connect(this, &PamWorker::cancelled, m_resumeTimer, &QTimer::stop);
+ }
+ 
+ PamWorker::~PamWorker()
+@@ -209,6 +216,21 @@
+     Q_EMIT busyChanged(false);
+     m_inAuthenticate = false;
+     Q_EMIT inAuthenticateChanged(m_inAuthenticate);
++}
++
++void PamWorker::resumeAuthenticating()
++{
++    if (m_inAuthenticate) {
++        return;
++    }
++    const auto remaining = m_nextAttemptAllowedTime - std::chrono::steady_clock::now();
++    if (remaining > std::chrono::steady_clock::duration::zero()) {
++        m_resumeTimer->start(std::chrono::ceil<std::chrono::milliseconds>(remaining));
++        return;
++    }
++    m_unavailable = false;
++    Q_EMIT unavailabilityChanged(m_unavailable);
++    authenticate();
+ }
+ 
+ void PamWorker::startFailedDelay(uint useconds)
+@@ -362,6 +384,12 @@
+     QMetaObject::invokeMethod(d, &PamWorker::authenticate);
+ }
+ 
++void PamAuthenticator::resumeAuthenticating()
++{
++    m_unlocked = false;
++    QMetaObject::invokeMethod(d, &PamWorker::resumeAuthenticating);
++}
++
+ void PamAuthenticator::respond(const QByteArray &response)
+ {
+     QMetaObject::invokeMethod(

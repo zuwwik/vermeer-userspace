@@ -1,33 +1,45 @@
-# Состояние аппаратуры на 29.11.2026
+# Состояние аппаратуры на 04.12.2026
 
-Working относится только к указанной проверке на текущей Nura, не к любой нагрузке.
-Gentoo ещё не загружалась; везде **Not tested**.
+Актуальный Gentoo ARM64/glibc, Plasma Wayland, ядро
+`7.2.0-vermeer-rootfs-btrfs` (`f799d374`). Works относится к указанной проверке,
+а не к безусловной гарантии стабильности. Отчёты пользователя и свежие проверки
+указаны явно. Тест нового установочного образа учитывается отдельно.
 
-| Функция | Nura | Gentoo | Патч / firmware | Доказательство / ограничение |
-|---|---|---|---|---|
-| [Wi-Fi](../hardware/WIFI.md) | Working | Not tested | board/firmware | SSH и передача данных по Wi-Fi |
-| [Bluetooth](../hardware/BLUETOOTH.md) | Not tested | Not tested | QCA firmware | служба active; новый pairing/audio тест не выполнен |
-| [Display/Touch](../hardware/DISPLAY.md) | Working | Not tested | board DRM/Goodix | реальная Plasma/input работа |
-| [GPU/Vulkan](../hardware/GPU.md) | Partially working | Not tested | Mesa+GMU/ZAP | native графика и video pipeline; абсолютная стабильность не доказана |
-| [Native Iris VAAPI](../hardware/VIDEO_CODECS.md) | Working | Not tested | kernel IRQ/drain + VAAPI | параллельные native decode/encode и Android 4K |
-| [Android Iris](../hardware/WAYDROID.md) | Partially working | Not tested | API33 Codec2 | H264/VP9P0 decode, H264 encode; HEVC/AV1/10bit software |
-| [Speakers/media](../hardware/AUDIO.md) | Working | Not tested | ADSP B + UCM/topology/AW | реальный звук в предыдущих проверках; не stock DSP protection |
-| [Microphone](../hardware/MICROPHONES.md) | Partially working | Not tested | capture route/UCM | один AMIC1 в обоих stereo channels |
-| [Vibration](../hardware/VIBRATION.md) | Not tested | Not tested | PM8550B/effects | на ПК glibc ARM64 ELF/QEMU; свежий физический тест не выполнен |
-| [Fingerprint](../hardware/FINGERPRINT.md) | Working | Not tested | QTEE/Goodix TA/calibration/UI | enroll, persistent match, unlock и negative sample проверялись |
-| [Cameras](../hardware/CAMERAS.md) | Partially working | Not tested | CAMSS/libcamera/SPA | 3 физических кадропотока, software ISP, serial access |
-| [Torch](../hardware/FLASHLIGHT.md) | Not tested | Not tested | PMIC LED/uaccess | правила и LED path; свежий физический тест не выполнялся |
-| [Sensors](../hardware/SENSORS.md) | Working | Not tested | FastRPC/libssc/proxy/profile | native orientation/light + 5 Android event streams |
-| [Buttons](../hardware/BUTTONS.md) | Working | Not tested | PMIC/input/desktop | использование телефона и U-Boot menu |
-| [USB gadget](../hardware/USB.md) | Working | Not tested | UDC/configfs | USB serial capture; U-Boot console/UMS ранее проверены |
-| [USB host U-Boot](../hardware/USB.md) | Not supported | Not tested | отключён | после прежних synchronous abort |
-| [USB host Linux](../hardware/USB.md) | Not tested | Not tested | role/VBUS | нужен отдельный реальный OTG тест |
-| [UFS](../hardware/UFS.md) | Working | Not tested | board UFS/QMP | boot/read/write и filesystem I/O; не destructive stress |
-| [Battery](../hardware/BATTERY.md) | Partially working | Not tested | PMIC GLINK/fuel gauge | индикация; точность/расход за ночь не измерены |
-| [Charging](../hardware/CHARGING.md) | Not tested | Not tested | BQ/PMIC/type-C | мощность/долгая зарядка не проверялись |
-| [Thermal](../hardware/THERMAL.md) | Not tested | Not tested | TSENS/LMH | нет доказанной полной температурной валидации |
-| [Suspend/resume](../hardware/SUSPEND_RESUME.md) | Partially working | Not tested | PAM inhibit fix | 2 deep cycles success2/fail0; не ночная серия |
-| [Cellular modem](../hardware/MODEM.md) | Disabled intentionally | Not tested | personal DTB only | EFS/NV повреждены; public DTS modem on |
+| Component | Status | Evidence / limitation |
+|---|---|---|
+| Display | Works | Plasma Wayland, native panel mode, brightness controls |
+| Touchscreen | Works | Interactive desktop use; long automated stress test not performed |
+| Buttons | Works | Power/display-off and volume; U-Boot menu navigation |
+| Wi-Fi | Works | AP discovery, association and IP traffic after enabling WPA TKIP support |
+| Bluetooth | Works | Pair/connect and headset profiles |
+| Bluetooth headset microphone | Works | HFP/mSBC during capture, real nonzero input, return to A2DP/AAC when idle; EasyEffects path also tested |
+| Speakers | Works | User confirmed audible media playback; UCM and topology installed |
+| Internal microphone | Works | User confirmed capture; current route duplicates one microphone into stereo |
+| KDE authorization agent | Works | Polkit KDE Agent 6.7.6 is installed and registered for the graphical session |
+| Vibration | Works | Force-feedback motor and Plasma Keyboard key feedback confirmed by user |
+| Fingerprint | Works | Enrollment, positive/negative verification and lockscreen unlock. Idle request survived 130 seconds with HBM off; actual unlock after deep sleep verified. KDE/PAM and fprintd suspend/release fixes are required |
+| Cameras | Works | Three cameras captured real frames; patched Plasma Camera installed. Image quality is below Android: software ISP, no claim of stock HDR/OIS processing or full-resolution parity |
+| GPU / Vulkan | Works | Adreno 740, Mesa Turnip 26.2.7, Vulkan 1.4 device; GPU firmware is available in initramfs and loaded at boot |
+| Iris VAAPI decode | Works | Actual 4K H.264 hardware decoding; other advertised codec profiles need separate stream tests |
+| Iris VAAPI encode | Works | H.264 hardware encode and decode of the resulting stream |
+| Accelerometer / rotation | Works | Sensor events and user-confirmed auto-rotation; automatic SSC/proxy startup verified after reboot |
+| Ambient light / automatic brightness | Partial | Rear ALS reports lux and is the chosen sensor. Actual ClaimLight/ReleaseLight and DSP measurement-disable verified; KDE brightness curve fix undergoing validation. Front TCS3720 is not enabled |
+| Compass / proximity / gyroscope | Not tested | Support in SSC stack; no fresh end-to-end test of each sensor on this Gentoo build |
+| UFS / Btrfs | Works | Normal boot/read/write; read-only scrub of root found no errors, device counters zero |
+| Zstd root image | Partial | Corrected mkfs 7.3 image mounted and all compressed/random/inline test files matched SHA256 on the phone; full rebuilt image boot pending |
+| ESP / FAT32 | Works | 4096-byte logical sectors; mounted /boot and subsequent Linux boot |
+| USB device / serial | Works | Live USB console access |
+| USB host in Linux | Not tested | Needs fresh physical OTG test |
+| USB host in U-Boot | Not working | Disabled after earlier controller aborts; USB flash boot not claimed |
+| U-Boot menu / Linux boot | Works | Previously tested menu and Linux boot; Android chainloading not supported by this stable setup |
+| Battery monitoring | Works | Capacity, voltage, current and temperature readable; accuracy not calibrated |
+| Charging | Partial | USB charging detected; maximum charging power and long-duration behavior not validated |
+| CPU power profiles | Works | KDE power-saver/balanced/performance; governor readback verified on all CPU clusters, frequency limits unchanged |
+| Thermal management | Partial | Kernel thermal controls remain enabled; temperature readable, full thermal validation not performed |
+| Suspend / resume | Works | Repeated short Gentoo deep-suspend cycles without device failures; fingerprint unlock after wake tested. Long standalone sleep and overnight drain are not measured |
+| Reboot / shutdown | Partial | Linux reboot observed; prolonged shutdown and no-USB behavior need repeated testing |
+| Cellular modem / GNSS | Disabled | This individual device has damaged EFS/NV. Public kernel defaults keep modem enabled; private DTB disables it |
+| Waydroid on this Gentoo image | Not tested | Earlier Nura camera/sensor/codec bridges exist; fresh Gentoo integration not yet validated |
+| NFC / infrared | Not tested | No fresh functional test |
 
-Статусы: Working, Partially working, Not working, Not tested, Disabled intentionally,
-Not supported. Отсутствие новых сообщений journal не заменяет functional test.
+[Отдельный репозиторий статуса](https://github.com/zuwwik/vermeer-linux-status).

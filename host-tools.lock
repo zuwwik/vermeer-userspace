@@ -50,5 +50,12 @@
     "sys-devel/distcc/files/distcc-3.2_rc1-socks5.patch": "707b6ad02bb7ff1507cfbfbb4cee673d5f0dc776006e9b7e801deabccf05c6057b33ea43c6a3ddd1756b8d07ff1d5e3087b635f15285195ba795b8679ebdc860",
     "sys-devel/distcc/files/distcc-3.4-fix-dcc_gcc_rewrite_fqn-corruption.patch": "dd729bdec51da0d7d06379c4038b8df88900f7b2255d34d5e06ce6fdb349a2b32b264a4d05788ac558233a6379ab5f28baae4a29882e6857acbfc4dfeced143f",
     "sys-devel/distcc/files/distcc-3.4-rewrite-chost.patch": "9573211d5bb2ae606af2d1ba19a78f7d7498e7755f6a922d7c544f5c9daae3e0463438739958e59f7b25fcc13615723d83fe4d3a1e2f6fc4997c6680f9ac9f81"
+  },
+  "btrfs-progs": {
+    "url": "https://www.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v7.3.tar.xz",
+    "sha512": "27d54320db97388721709bf359e0bbe18b22551f3839696725d474a8b8e55c3081024c2be1965e5b42a2cb149ac7b78743ded4b774a2b30e98b42df8932c72f8",
+    "version": "7.3",
+    "license": "GPL-2.0-only",
+    "source": "https://gitweb.gentoo.org/repo/gentoo.git/tree/sys-fs/btrfs-progs/Manifest"
   }
 }

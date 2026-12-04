@@ -9,10 +9,11 @@
 | Назначение | Будущий раздел | Планируемый объём | ФС в установочном образе |
 |---|---|---|---|
 | Linux Boot | /dev/sda30, GPT name esp | 1GiB | FAT32, 1GiB логически |
-| Gentoo Root | /dev/sda31, GPT name root | 100GiB | Btrfs, первоначально12GiB |
-| Gentoo Home | /dev/sda32, GPT name home | 280GiB | Btrfs, первоначально512MiB |
+| Gentoo Root | /dev/sda31, GPT name root | по своей разметке | Btrfs, до12GiB, затем resize |
+| Gentoo Home | /dev/sda32, GPT name home | по своей разметке | Btrfs, первоначально512MiB |
 
-Это **будущая** разметка: сейчас разделы остаются прежними. Их создание и прошивка
+Это пример целевых разделов, а не требование к их объёму. На проверяемом аппарате
+Root уже находится на `/dev/sda31`, Home — `/dev/sda32`. Их создание и прошивка
 не выполняются сборщиком. GPT name и метка файловой системы — разные вещи.
 
 Итоговые `linux_boot.img`, `gentoo_root.img`, `gentoo_home.img` имеют формат
@@ -29,13 +30,18 @@ Home с новым пустым аккаунтом будет значитель
 ## 1. Инструменты на ПК и источники
 
 Нужны QEMU static user, util-linux unshare, newuidmap/newgidmap с subuid/subgid,
-Python, GnuPG и ключи Gentoo, tar/xz, btrfs-progs с `mkfs.btrfs --rootdir --subvol`,
+Python, GnuPG и ключи Gentoo, tar/xz, btrfs-progs >=7.1 с `mkfs.btrfs --rootdir --subvol --compress`,
 dosfstools, mtools, android-tools (`img2simg`, `simg2img`), ARM64 cross GCC/binutils
 для kernel/U-Boot, make/flex/bison/bc/openssl headers.
 Для source-built Go bootstrap нужен уже установленный host Go>=1.24.6.
 На текущем ПК протестированы namespace с несколькими UID, ARM64 chroot и GCC.
 Если `mcopy` отсутствует, images собирает закреплённый GNU mtools локально в
 `build/host-tools`, без установки пакетов на ПК. Для извлечения lzip нужен bsdtar.
+Сборщик также собирает из проверенных исходников btrfs-progs 7.3, если системный
+mkfs старее 7.1. В 7.0 была ошибка маркировки несжимаемых extents при `--compress`:
+[upstream #1135](https://github.com/kdave/btrfs-progs/issues/1135).
+Zstd включён при заполнении образа; проверяются метаданные и контрольные суммы
+данных. FAT32 создаётся с логическим сектором 4096 байт для UFS этого телефона.
 
 ```sh
 cd /home/vomly/Vermeer-build-rootfs-files
@@ -299,7 +305,37 @@ checkpoint; не продолжайте несовместимую сборку 
 повторяйте extract поверх настроенной системы. При изменении source/ABI пересоберите
 SDK/BSP в отдельном варианте; смена libc — отдельная сборка.
 
-Наличие образа ещё не означает подтверждённую работу Gentoo на Vermeer. После
-первой загрузки нужны реальные тесты touch/audio/Wi-Fi/FP enroll+unlock/cameras/
-SSC/VAAPI/suspend/reboot. [Проверки](../hardware/README.md) и `verify.sh` дают
-команды. До этого Gentoo отмечена Not tested. Текущий старый rootfs и GPT не менялись.
+Наличие нового образа не заменяет тест его загрузки. Gentoo уже проверяется на
+Vermeer; актуальные функциональные результаты находятся в
+[таблице поддержки](../reference/HARDWARE_STATUS.md). Для каждого нового образа
+проверяются boot/mount, touch/audio/Wi-Fi, FP, камеры, SSC/VAAPI и suspend/reboot.
+[Проверки](../hardware/README.md) и `verify.sh` дают команды.
+
+## Настройки и обновления после проверок Gentoo
+
+SDDM использует Qt Virtual Keyboard и масштаб 3, Plasma Keyboard — короткую
+вибрацию через feedbackd. Установлены QMLKonsole (Flatpak) и собственная
+пропатченная Plasma Camera. Для старта FOD в KDE 6.7 применяется версия патча,
+соответствующая исходнику KScreenLocker, и устанавливается desktop-файл overlay.
+PowerDevil блокирует сессию перед гашением экрана кнопкой питания.
+
+Power Profiles Daemon получает отдельный qcom-cpufreq backend. Три профиля меняют
+только поддерживаемый governor всех CPU clusters: powersave/schedutil/performance.
+Напряжения, частотные ограничения и защита от перегрева не меняются. Balanced —
+обычный исходный режим; performance выбирайте осознанно под нагрузку.
+
+При обычной повторной сборке Portage использует `COMMON_FLAGS`, `CFLAGS` и
+`CXXFLAGS` из `/etc/portage/make.conf`. Текущий preset:
+`-O2 -pipe -march=armv8.2-a+crypto+dotprod+fp16 -mtune=cortex-a710`.
+`package.env` и ebuild могут задавать исключения; Rust/Go имеют собственные
+настройки, CFLAGS сами по себе не превращаются в RUSTFLAGS/GOFLAGS.
+
+Для обновления готовой системы сначала выполните `emerge --sync`, затем
+`emerge --pretend --verbose --update --deep --newuse @world` и проверьте план.
+`emerge --update --deep --newuse @world` не выполняет пустую пересборку всей базы.
+Та же версия пересобирается, если это необходимо после ABI/USE изменения или
+для нового локального патча. Перенос собственного результата `quickpkg` с
+нативного build-worker не является скачиванием стороннего готового дистрибутива;
+сохраняйте список исходников, USE/ABI и контрольные суммы своего cache.
+Не копируйте всю живую `/etc` и пользовательский home в публичный образ:
+там могут быть Wi-Fi credentials, SSH keys и fingerprint templates.

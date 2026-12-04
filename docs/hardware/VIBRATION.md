@@ -19,7 +19,10 @@ vermeer-haptics --dry-run rumble 80 30
 vermeer-haptics rumble 80 30
 ```
 
-Последняя команда физически запускает вибрацию. На ПК проверены glibc ARM64 сборка и --help через QEMU; аппаратный тест нового Gentoo пакета ещё не сделан. Ошибка доступа: login session/uaccess, имя input, драйвер; не chmod 777 всем event*.
+Последняя команда физически запускает вибрацию. На Gentoo подтверждены мотор и
+вибрация клавиш Plasma Keyboard через `feedbackd`. В сборку включён feedbackd с
+D-Bus Haptic API, обновлением GLib schemas и настройкой клавиатуры 10 ms. Камера
+и постоянный опрос тача для этого не используются. Ошибка доступа: login session/uaccess, имя input, драйвер; не chmod 777 всем event*.
 
 ## Отключение и возврат
 
@@ -27,5 +30,5 @@ vermeer-haptics rumble 80 30
 
 Для удаления файлов BSP используйте пакетный менеджер либо
 [проверяемый откат](../build/INSTALLATION.md). Не переносите musl ELF в glibc.
-Состояние Nura и ещё не проверенной Gentoo разделено в
+Проверки Nura и Gentoo с указанием ограничений собраны в
 [таблице поддержки](../reference/HARDWARE_STATUS.md).

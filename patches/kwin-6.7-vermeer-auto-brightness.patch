@@ -1,0 +1,25 @@
+--- a/src/core/backendoutput.cpp
++++ b/src/core/backendoutput.cpp
+@@ -20,7 +20,7 @@
+ {
+ 
+ AutoBrightnessCurve::AutoBrightnessCurve()
+-    : m_luxAtBrightness({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
++    : m_luxAtBrightness({-2, 0, 3, 10, 30, 100, 300, 1000, 3000, 7000, 20000})
+ {
+ }
+ 
+@@ -176,6 +176,13 @@
+     }
+     size_t index = 0;
+     AutoBrightnessCurve ret;
++    bool untrained = true;
++    for (const auto &value : array) {
++        untrained = untrained && qFuzzyIsNull(value.toDouble());
++    }
++    if (untrained) {
++        return ret;
++    }
+ 
+     if (array.size() == 6) {
+         // this case assumes that there are 11 control points

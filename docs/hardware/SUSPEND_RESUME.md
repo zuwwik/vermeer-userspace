@@ -2,7 +2,10 @@
 
 ## Устройство и зависимости
 
-В этой сессии /sys/power/mem_sleep: s2idle [deep]. После исправления два цикла (systemctl и KDE backend) дали success=2 fail=0 без failed device.
+На Gentoo `/sys/power/mem_sleep` показывает `s2idle [deep]`. Повторные короткие
+циклы из systemctl и KDE завершились без failed device; после исправлений KDE/PAM
+и fprintd проверена разблокировка отпечатком после пробуждения. Wi-Fi и сенсоры
+восстанавливаются. Длительный сон без USB и расход за ночь отдельно не измерены.
 
 У Nura /etc/pam.d/sshd содержал pam_systemd.so inhibit=sleep. Каждый SSH блокировал сон. Удалён только inhibit=sleep, PAM registration/auth сохранены; новые сессии не держат sleep block.
 
@@ -20,7 +23,7 @@ cat /sys/kernel/debug/suspend_stats
 journalctl -k -b | grep -E "PM: suspend|suspend entry|suspend exit"
 ```
 
-Проверяйте сон через KDE, wake power key, Wi-Fi/audio/sensors после resume и отключённого USB. Для безопасного автоматического пробуждения используйте RTC wake alarm, если RTC работает; сам alarm не доказывает длительность сна. Старые SSH-сеансы с запретом надо завершить.
+Проверяйте сон через KDE, wake power key, Wi-Fi/audio/sensors после resume и отключённого USB. Для автоматического пробуждения используйте RTC wake alarm, если RTC работает; сам alarm не доказывает длительность сна. Часы RTC могут отличаться от времени после NTP: относительный alarm сравнивается с RTC, а длительность сна — с CLOCK_BOOTTIME. Дождитесь изменения счётчиков suspend после асинхронного systemctl, прежде чем снимать alarm. Старые SSH-сеансы с запретом надо завершить.
 
 ## Отключение и возврат
 
@@ -28,5 +31,5 @@ journalctl -k -b | grep -E "PM: suspend|suspend entry|suspend exit"
 
 Для удаления файлов BSP используйте пакетный менеджер либо
 [проверяемый откат](../build/INSTALLATION.md). Не переносите musl ELF в glibc.
-Состояние Nura и ещё не проверенной Gentoo разделено в
+Проверки Nura и Gentoo с указанием ограничений собраны в
 [таблице поддержки](../reference/HARDWARE_STATUS.md).

@@ -1,0 +1,20 @@
+--- a/pam/pam_fprintd.c
++++ b/pam/pam_fprintd.c
+@@ -486,7 +486,7 @@
+           struct signalfd_siginfo siginfo;
+           int64_t wait_time;
+ 
+-          wait_time = verification_end - now ();
++          wait_time = timeout == UINT_MAX ? INT64_MAX : verification_end - now ();
+           if (wait_time <= 0)
+             break;
+ 
+@@ -525,7 +525,7 @@
+                               wait_time);
+                 }
+ 
+-              r = poll (fds, 2, wait_time / USEC_PER_MSEC);
++              r = poll (fds, 2, timeout == UINT_MAX ? -1 : wait_time / USEC_PER_MSEC);
+               if (r < 0 && errno != EINTR)
+                 {
+                   pam_syslog (data->pamh, LOG_ERR, "Error waiting for events: %d", errno);

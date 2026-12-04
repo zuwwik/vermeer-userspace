@@ -17,6 +17,7 @@ RECIPES = {
     'libcamera': {'depends': [], 'sdk': ['libudev', 'libyaml', 'libdrm', 'libjpeg', 'libtiff-4', 'gnutls'], 'source': 'vermeer-libcamera'},
     'pipewire-camera': {'depends': ['libcamera'], 'sdk': ['libcamera', 'libspa-0.2'], 'source': 'pipewire'},
     'camera': {'depends': ['pipewire-camera'], 'sdk': ['python3', 'pygobject', 'gstreamer', 'v4l2loopback'], 'source': 'vermeer-camera'},
+    'plasma-camera': {'depends': ['camera'], 'sdk': ['Qt6Sensors', 'Qt6Multimedia', 'exiv2'], 'source': 'vermeer-plasma-camera'},
     'qcbor': {'depends': [], 'sdk': [], 'source': 'QCBOR'},
     'qcomtee': {'depends': ['qcbor'], 'sdk': ['kernel QTEE UAPI headers'], 'source': 'libqcomtee'},
     'qtee-supplicant': {'depends': ['qcomtee'], 'sdk': [], 'source': 'vermeer-qtee-supplicant'},
@@ -101,7 +102,13 @@ def build_component(b, name):
     elif name == 'libssc':
         b.meson(name, s)
     elif name == 'sensors':
-        b.meson(name, s, ['-Dssc-support=enabled', '-Dtests=false', '-Dgtk_doc=false'])
+        b.meson(name, s, ['-Dssc-support=enabled', '-Dtests=false', '-Dgtk_doc=false',
+                          '-Dsystemdsystemunitdir=/usr/lib/systemd/system',
+                          '-Dudevrulesdir=/usr/lib/udev/rules.d'])
+        # pkg-config may prefix data directories with the target SDK root.
+        # Policy files must be installed in the running system's data tree.
+        b.put(s / 'data/net.hadess.SensorProxy.policy',
+              '/usr/share/polkit-1/actions/net.hadess.SensorProxy.policy')
         b.write('/etc/udev/rules.d/99-vermeer-sensors.rules',
                 'ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp", '
                 'ENV{IIO_SENSOR_PROXY_TYPE}="ssc-accel ssc-light ssc-compass ssc-proximity", '
@@ -124,10 +131,10 @@ def build_component(b, name):
                         ' -R /usr/share/qcom/sm8550/Xiaomi/vermeer\nRestart=no\n')
             rule = b.stage / 'etc/udev/rules.d/99-vermeer-sensors.rules'
             rule.write_text(rule.read_text().rstrip() + ', TAG+="systemd", '
-                            'ENV{SYSTEMD_WANTS}+="hexagonrpcd-adsp-rootpd.service hexagonrpcd-adsp-sensorspd.service"\n')
+                            'ENV{SYSTEMD_WANTS}+="hexagonrpcd-adsp-rootpd.service hexagonrpcd-adsp-sensorspd.service iio-sensor-proxy.service"\n')
             b.write('/etc/systemd/system/iio-sensor-proxy.service.d/vermeer.conf',
                     '[Unit]\nWants=hexagonrpcd-adsp-sensorspd.service\nAfter=hexagonrpcd-adsp-sensorspd.service\n'
-                    '[Service]\nRestart=on-failure\nRestartSec=2\n')
+                    'StartLimitIntervalSec=0\n[Service]\nRestart=always\nRestartSec=2\n')
     elif name == 'libcamera':
         b.meson(name, s, ['--auto-features=disabled', '-Dwerror=false', '-Dpipelines=simple',
                           '-Dipas=simple', '-Dsoftisp-gpu=disabled', '-Dcam=enabled', '-Dtest=false'])
@@ -160,6 +167,11 @@ def build_component(b, name):
                     '[Service]\nEnvironment=SPA_PLUGIN_DIR=/usr/local/lib/spa-0.2:/usr/' + b.libdir + '/spa-0.2\n')
     elif name == 'qcbor':
         cmake(b, name, s, ['-DBUILD_SHARED_LIBS=OFF'])
+    elif name == 'plasma-camera':
+        options = ['-DBUILD_TESTING=OFF']
+        if b.c.get('qt_host_path'):
+            options.append('-DQT_HOST_PATH=' + b.c['qt_host_path'])
+        cmake(b, name, s, options, '/usr/local')
     elif name == 'qcomtee':
         cmake(b, name, s, ['-DBUILD_SHARED_LIBS=OFF',
               '-DQCBOR_INCLUDE_DIR=' + str(b.sdk / 'usr/include'),
@@ -191,6 +203,7 @@ def build_component(b, name):
     elif name == 'fingerprint':
         for source, dest in (
             ('org.vermeer.Fingerprint.Illumination.conf', '/etc/dbus-1/system.d/org.vermeer.Fingerprint.Illumination.conf'),
+            ('org.vermeer.Fingerprint.desktop', '/usr/share/applications/org.vermeer.Fingerprint.desktop'),
             ('vermeer-fingerprint-ui-autostart.desktop', '/etc/xdg/autostart/vermeer-fingerprint-ui.desktop')):
             b.put(s / 'packaging' / source, dest)
         if systemd(b):

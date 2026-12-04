@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 from pathlib import Path
 import shlex
 import shutil
@@ -79,6 +80,9 @@ class Build:
         probe = self.work / 'abi.c'
         probe.write_text('int main(void) { return 0; }\n')
         self.flags = ['--sysroot=' + str(self.sdk), *shlex.split(self.c.get('common_flags', '-O2'))]
+        runtime_dirs = sorted(path for path in (self.sdk / 'usr/lib/gcc').glob('*/*')
+                              if (path / 'libgomp.so.1').exists())
+        self.link_flags = [*self.flags, *('-Wl,-rpath-link=' + str(path) for path in runtime_dirs)]
         run([self.cc, *self.flags, probe, '-o', self.work / 'abi'])
         elf = subprocess.check_output([self.prefix + 'readelf', '-h', '-l', str(self.work / 'abi')], text=True)
         expected = 'ld-musl-aarch64.so.1' if self.c['libc'] == 'musl' else 'ld-linux-aarch64.so.1'
@@ -90,17 +94,20 @@ class Build:
         # pkg-config sees only the target SDK. Built components are merged into it.
         self.env.update(CC=self.cc, CXX=self.cxx, AR=self.prefix + 'ar',
                         CFLAGS=shlex.join(self.flags), CXXFLAGS=shlex.join(self.flags),
-                        LDFLAGS=' '.join(self.flags), PKG_CONFIG_SYSROOT_DIR=str(self.sdk),
+                        LDFLAGS=shlex.join(self.link_flags), PKG_CONFIG_SYSROOT_DIR=str(self.sdk),
                         PKG_CONFIG_PATH='', PKG_CONFIG_LIBDIR=':'.join(str(self.sdk / x) for x in
                         (f'usr/{self.libdir}/pkgconfig', 'usr/lib/pkgconfig', 'usr/share/pkgconfig',
                          'usr/local/lib/pkgconfig')))
+        self.env['GIT_CEILING_DIRECTORIES'] = str(self.work / 'source')
         self.cross = self.work / 'meson.ini'
         self.cross.write_text("[binaries]\nc = '" + self.cc + "'\ncpp = '" + self.cxx +
             "'\nar = '" + self.prefix + "ar'\nstrip = '" + self.prefix + "strip'\npkg-config = 'pkg-config'\n" +
             "[host_machine]\nsystem = 'linux'\ncpu_family = 'aarch64'\ncpu = 'aarch64'\nendian = 'little'\n" +
-            "[properties]\nneeds_exe_wrapper = true\nsys_root = '" + str(self.sdk) + "'\n" +
+            "[properties]\nneeds_exe_wrapper = " + str(platform.machine() != 'aarch64').lower() +
+            "\nsys_root = '" + str(self.sdk) + "'\n" +
+            "pkg_config_libdir = " + repr(self.env['PKG_CONFIG_LIBDIR'].split(':')) + "\n" +
             "[built-in options]\nc_args = " + repr(self.flags) + "\ncpp_args = " + repr(self.flags) +
-            "\nc_link_args = " + repr(self.flags) + "\ncpp_link_args = " + repr(self.flags) + '\n')
+            "\nc_link_args = " + repr(self.link_flags) + "\ncpp_link_args = " + repr(self.link_flags) + '\n')
         self.cmake = self.work / 'toolchain.cmake'
         self.cmake.write_text(f'''set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
@@ -150,15 +157,39 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
     def meson(self, name, source, options=(), prefix='/usr'):
         dest = self.work / name
+        environment = dict(self.env)
+        # Meson must resolve native build tools against the host. The cross
+        # file supplies the target pkg-config directories independently.
+        for key in ('PKG_CONFIG_SYSROOT_DIR', 'PKG_CONFIG_LIBDIR'):
+            environment.pop(key, None)
         if (dest / 'meson-private/coredata.dat').exists():
             options = [*options, '--reconfigure']
         run(['meson', 'setup', dest, source, '--cross-file', self.cross, '--prefix=' + prefix,
              '--libdir=' + self.libdir, '--sysconfdir=/etc', '--buildtype=release',
-             '--wrap-mode=nofallback', *options], env=self.env)
-        run(['meson', 'compile', '-C', dest, '-j', self.jobs], env=self.env)
+             '--wrap-mode=nofallback', *options], env=environment)
+        run(['meson', 'compile', '-C', dest, '-j', self.jobs], env=environment)
         run(['meson', 'install', '-C', dest, '--no-rebuild'],
-            env={**self.env, 'DESTDIR': str(self.stage)})
+            env={**environment, 'DESTDIR': str(self.stage)})
+        self.relocate_sdk_data()
         return dest
+
+    def relocate_sdk_data(self):
+        directory = self.stage / str(self.sdk).lstrip('/')
+        if not directory.is_dir():
+            return
+        allowed = ('usr/lib/systemd/', 'usr/lib/udev/', 'usr/share/polkit-1/')
+        for source in directory.rglob('*'):
+            if not source.is_file():
+                continue
+            relative = source.relative_to(directory)
+            if not str(relative).startswith(allowed):
+                raise ValueError('Unexpected SDK path in installed payload: ' + str(relative))
+            destination = self.stage / relative
+            if destination.exists() and destination.read_bytes() != source.read_bytes():
+                raise ValueError('Conflicting installed SDK data: ' + str(relative))
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+        shutil.rmtree(directory)
 
     def put(self, source, target, mode=None):
         dest = self.stage / target.lstrip('/')

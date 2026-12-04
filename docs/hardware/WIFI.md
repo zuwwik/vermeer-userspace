@@ -28,5 +28,5 @@ journalctl -b -u NetworkManager --no-pager
 
 Для удаления файлов BSP используйте пакетный менеджер либо
 [проверяемый откат](../build/INSTALLATION.md). Не переносите musl ELF в glibc.
-Состояние Nura и ещё не проверенной Gentoo разделено в
+Проверки Nura и Gentoo с указанием ограничений собраны в
 [таблице поддержки](../reference/HARDWARE_STATUS.md).

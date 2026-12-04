@@ -18,6 +18,8 @@ def check(bundle):
         name = PurePosixPath(item['path'])
         if name.is_absolute() or '..' in name.parts or not name.parts or str(name) in seen:
             raise ValueError('Invalid/duplicate manifest path: ' + str(name))
+        if 'sysroot' in name.parts or 'sdk-input' in name.parts:
+            raise ValueError('Build SDK directory in installed payload: ' + str(name))
         seen.add(str(name))
         path = root / str(name)
         if not path.parent.resolve().is_relative_to(root.resolve()):
@@ -62,6 +64,20 @@ def check(bundle):
     actual = {str(p.relative_to(root)) for p in root.rglob('*') if p.is_file() or p.is_symlink()}
     if actual != seen:
         raise ValueError('Unmanifested/missing files: ' + str(sorted(actual ^ seen)))
+    required = {
+        'sensors': ('usr/lib/udev/rules.d/80-iio-sensor-proxy.rules',
+                    'usr/share/polkit-1/actions/net.hadess.SensorProxy.policy'),
+        'fingerprint': ('usr/share/applications/org.vermeer.Fingerprint.desktop',),
+        'plasma-camera': ('usr/local/bin/plasma-camera',
+                          'usr/local/share/applications/org.kde.plasma.camera.desktop'),
+    }
+    for component in manifest['components']:
+        for name in required.get(component, ()):
+            if name not in seen:
+                raise ValueError('Missing runtime integration for ' + component + ': ' + name)
+    if 'sensors' in manifest['components'] and manifest['init'] == 'systemd':
+        if 'usr/lib/systemd/system/iio-sensor-proxy.service' not in seen:
+            raise ValueError('Missing systemd sensor service')
     return manifest, needed
 
 

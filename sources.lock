@@ -1,11 +1,15 @@
 {
   "vermeer-userspace": {
     "url": "https://github.com/zuwwik/vermeer-userspace.git",
-    "revision": "6eee3521d61397d8cd247ad5b1e349aa324718da"
+    "revision": "73923378761f92a7c3caa85ffd489b9d5f3695aa"
   },
   "vermeer-camera": {
     "url": "https://github.com/zuwwik/vermeer-camera.git",
     "revision": "11c9183782726c812f5961f6bd4ab97b7ce6b6fe"
+  },
+  "vermeer-plasma-camera": {
+    "url": "https://github.com/zuwwik/vermeer-plasma-camera.git",
+    "revision": "5c5308b3171ff4c6ff1cdda045fde9b423517ac3"
   },
   "vermeer-libcamera": {
     "url": "https://github.com/zuwwik/vermeer-libcamera.git",
@@ -13,15 +17,15 @@
   },
   "vermeer-audio": {
     "url": "https://github.com/zuwwik/vermeer-audio.git",
-    "revision": "6d094067655d44c1962d1528585c4fcd5b7936d1"
+    "revision": "fa412609f4790ee0d0292956dced690243e55b19"
   },
   "vermeer-fingerprint": {
     "url": "https://github.com/zuwwik/vermeer-fingerprint.git",
-    "revision": "c33b7939be7f354b60aeec9081505f39cd849fe6"
+    "revision": "022affcc781b74fba526e7152e06b67e2689fbaa"
   },
   "vermeer-libfprint": {
     "url": "https://github.com/zuwwik/vermeer-libfprint.git",
-    "revision": "406a273bde552d976581c1123a489f63e5fe75f9"
+    "revision": "ff696f309e69cc1c1a317d551cdcebc187a188f5"
   },
   "vermeer-qtee-supplicant": {
     "url": "https://github.com/zuwwik/vermeer-qtee-supplicant.git",
@@ -42,7 +46,8 @@
   },
   "libssc": {
     "url": "https://codeberg.org/DylanVanAssche/libssc.git",
-    "revision": "033e2a32095c024d6dbdfb1d4ae1db4a94be32f1"
+    "revision": "033e2a32095c024d6dbdfb1d4ae1db4a94be32f1",
+    "patch": "patches/libssc-0.4-cross-introspection.patch"
   },
   "iio-sensor-proxy": {
     "url": "https://gitlab.freedesktop.org/hadess/iio-sensor-proxy.git",
@@ -57,7 +62,8 @@
   },
   "libqcomtee": {
     "url": "https://github.com/quic/quic-teec.git",
-    "revision": "736419e25a2036aac3292a10a93e394a90750ca3"
+    "revision": "736419e25a2036aac3292a10a93e394a90750ca3",
+    "patch": "patches/qcomtee-pkgconfig-libdir.patch"
   },
   "QCBOR": {
     "url": "https://github.com/laurencelundblade/QCBOR.git",

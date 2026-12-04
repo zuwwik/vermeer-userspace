@@ -4,7 +4,13 @@
 
 HCI UART/QCA, CONFIG_BT_HCIUART_QCA, BT_QCA; совместимая BT firmware из своего vendor набора.
 
-bluez и bluetooth.service; PipeWire/WirePlumber BlueZ plugin для звука. Актуальный bluetooth.service запущен, но свежий функциональный pairing/audio тест в этой сессии не выполнялся.
+bluez и bluetooth.service; PipeWire/WirePlumber BlueZ plugin для звука.
+На Gentoo проверен QCY-T5: при открытии микрофона включается HFP/mSBC, есть
+ненулевой сигнал записи, после закрытия клиентов восстанавливается A2DP/AAC.
+Проверен и путь через EasyEffects. Отдельный system modem backend не нужен:
+используется native HFP, SCO offload выключен. `bluetooth.autoswitch-to-headset-profile`
+включён; `node.link-group` позволяет политике пройти через фильтры EasyEffects.
+Постоянно закреплять HFP нельзя — качество музыки в нём ниже.
 
 Версии исходников: [sources.lock](../../sources.lock), сборочные зависимости —
 [DEPENDENCIES](../build/DEPENDENCIES.md), фактические файлы —
@@ -27,5 +33,5 @@ systemctl stop bluetooth временно выключает управлени�
 
 Для удаления файлов BSP используйте пакетный менеджер либо
 [проверяемый откат](../build/INSTALLATION.md). Не переносите musl ELF в glibc.
-Состояние Nura и ещё не проверенной Gentoo разделено в
+Проверки Nura и Gentoo с указанием ограничений собраны в
 [таблице поддержки](../reference/HARDWARE_STATUS.md).
