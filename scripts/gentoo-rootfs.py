@@ -418,19 +418,37 @@ env-update
         with path.open('w') as stream:
             settings.write(stream)
 
+    def run_flatpak(self, arguments):
+        if platform.machine() == 'aarch64':
+            return self.chroot(['/usr/bin/env', 'FLATPAK_GL_DRIVERS=default',
+                                '/usr/bin/flatpak', *arguments])
+        executable = shutil.which('flatpak')
+        if executable is None:
+            raise ValueError('Install Flatpak on the build host for ARM64 image downloads')
+        environment = {**os.environ, 'FLATPAK_GL_DRIVERS': 'default',
+                       'FLATPAK_SYSTEM_DIR': str(self.root / 'var/lib/flatpak'),
+                       'FLATPAK_CONFIG_DIR': str(self.root / 'etc/flatpak'),
+                       'FLATPAK_SYSTEM_CACHE_DIR': str(self.work / 'flatpak-host-cache')}
+        return run([executable, *arguments], env=environment)
+
     def flatpak(self):
-        flatpak = ['/usr/bin/env', 'FLATPAK_GL_DRIVERS=default', '/usr/bin/flatpak']
-        self.chroot(['/usr/bin/bwrap', '--ro-bind', '/', '/', '/bin/true'])
-        self.chroot([*flatpak, '--system', 'remote-add', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
+        if platform.machine() == 'aarch64':
+            self.chroot(['/usr/bin/bwrap', '--ro-bind', '/', '/', '/bin/true'])
+        else:
+            executable = shutil.which('bwrap')
+            if executable is None:
+                raise ValueError('Install Bubblewrap on the build host for Flatpak downloads')
+            run([executable, '--ro-bind', '/', '/', '/bin/true'])
+        self.run_flatpak(['--system', 'remote-add', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
         for pattern in ('runtime/org.freedesktop.Platform.GL.nvidia-*/aarch64/*',
                         'runtime/org.freedesktop.Platform.VAAPI.nvidia/aarch64/*'):
-            self.chroot([*flatpak, '--system', 'mask', pattern])
+            self.run_flatpak(['--system', 'mask', pattern])
         for app in FLATPAKS:
-            self.chroot([*flatpak, '--system', 'remote-info', '--arch=aarch64', 'flathub', app])
-            self.chroot([*flatpak, '--system', 'install', '--noninteractive', '--arch=aarch64', 'flathub', app])
-        self.chroot([*flatpak, 'repair', '--system', '--reinstall-all'])
+            self.run_flatpak(['--system', 'remote-info', '--arch=aarch64', 'flathub', app])
+            self.run_flatpak(['--system', 'install', '--noninteractive', '--arch=aarch64', 'flathub', app])
+        self.run_flatpak(['repair', '--system', '--reinstall-all'])
         for app in FLATPAKS:
-            self.chroot([*flatpak, '--system', 'info', '--arch=aarch64', app])
+            self.run_flatpak(['--system', 'info', '--arch=aarch64', app])
 
     def remove_generic_firmware(self):
         self.chroot(['/usr/bin/emerge', '--deselect', 'sys-kernel/linux-firmware'])
