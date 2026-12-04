@@ -1,24 +1,26 @@
 --- a/src/meson.build
 +++ b/src/meson.build
-@@ -93,6 +93,7 @@
+@@ -93,6 +93,8 @@
    'ppd-action-amdgpu-dpm.c',
    'ppd-driver-intel-pstate.c',
    'ppd-driver-amd-pstate.c',
 +  'ppd-driver-qcom-cpufreq.c',
++  'ppd-action-qcom-gpu.c',
    'ppd-driver-platform-profile.c',
    'ppd-driver-placeholder.c',
    'ppd-driver-fake.c',
 --- a/src/power-profiles-daemon.c
 +++ b/src/power-profiles-daemon.c
-@@ -143,6 +143,7 @@
+@@ -143,6 +143,8 @@
  #include "ppd-driver-platform-profile.h"
  #include "ppd-driver-intel-pstate.h"
  #include "ppd-driver-amd-pstate.h"
 +#include "ppd-driver-qcom-cpufreq.h"
++#include "ppd-action-qcom-gpu.h"
  #include "ppd-driver-fake.h"
  
  typedef GType (*GTypeGetFunc) (void);
-@@ -153,6 +154,7 @@
+@@ -153,6 +155,7 @@
    ppd_driver_platform_profile_get_type,
    ppd_driver_intel_pstate_get_type,
    ppd_driver_amd_pstate_get_type,
@@ -26,22 +28,162 @@
  
    /* Generic profile driver */
    ppd_driver_placeholder_get_type,
+@@ -161,6 +164,7 @@
+   ppd_action_trickle_charge_get_type,
+   ppd_action_amdgpu_panel_power_get_type,
+   ppd_action_amdgpu_dpm_get_type,
++  ppd_action_qcom_gpu_get_type,
+ };
+ 
+ typedef enum {
+--- /dev/null
++++ b/src/ppd-action-qcom-gpu.c
+@@ -0,0 +1,93 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#define G_LOG_DOMAIN "QcomGpu"
++
++#include "ppd-action-qcom-gpu.h"
++#include "ppd-utils.h"
++
++struct _PpdActionQcomGpu {
++  PpdAction parent_instance;
++  char *governor_path;
++};
++
++G_DEFINE_TYPE (PpdActionQcomGpu, ppd_action_qcom_gpu, PPD_TYPE_ACTION)
++
++static PpdProbeResult
++ppd_action_qcom_gpu_probe (PpdAction *action)
++{
++  PpdActionQcomGpu *self = PPD_ACTION_QCOM_GPU (action);
++  g_autofree char *base = ppd_utils_get_sysfs_path ("/sys/class/devfreq");
++  g_autoptr(GDir) directory = g_dir_open (base, 0, NULL);
++  const char *name;
++
++  if (!directory || !ppd_utils_match_compatible ("xiaomi,vermeer"))
++    return PPD_PROBE_RESULT_FAIL;
++  while ((name = g_dir_read_name (directory))) {
++    g_autofree char *available_path = NULL;
++    g_autofree char *available = NULL;
++    g_auto(GStrv) words = NULL;
++
++    if (!g_str_has_suffix (name, ".gpu"))
++      continue;
++    available_path = g_build_filename (base, name, "available_governors", NULL);
++    if (!g_file_get_contents (available_path, &available, NULL, NULL))
++      continue;
++    words = g_strsplit_set (available, " \t\r\n", -1);
++    if (!g_strv_contains ((const char * const *) words, "simple_ondemand") ||
++        !g_strv_contains ((const char * const *) words, "performance"))
++      continue;
++    g_free (self->governor_path);
++    self->governor_path = g_build_filename (base, name, "governor", NULL);
++    return PPD_PROBE_RESULT_SUCCESS;
++  }
++  return PPD_PROBE_RESULT_FAIL;
++}
++
++static gboolean
++ppd_action_qcom_gpu_activate_profile (PpdAction *action, PpdProfile profile, GError **error)
++{
++  PpdActionQcomGpu *self = PPD_ACTION_QCOM_GPU (action);
++  const char *governor;
++
++  switch (profile) {
++  case PPD_PROFILE_POWER_SAVER:
++  case PPD_PROFILE_BALANCED: governor = "simple_ondemand"; break;
++  case PPD_PROFILE_PERFORMANCE: governor = "performance"; break;
++  default:
++    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Unsupported GPU profile");
++    return FALSE;
++  }
++  return ppd_utils_write (self->governor_path, governor, error);
++}
++
++static GObject *
++ppd_action_qcom_gpu_constructor (GType type, guint n_params, GObjectConstructParam *params)
++{
++  GObject *object = G_OBJECT_CLASS (ppd_action_qcom_gpu_parent_class)->constructor (type, n_params, params);
++  g_object_set (object, "action-name", "qcom_gpu",
++                "action-description", "Adjust Adreno GPU performance", NULL);
++  return object;
++}
++
++static void
++ppd_action_qcom_gpu_finalize (GObject *object)
++{
++  g_free (PPD_ACTION_QCOM_GPU (object)->governor_path);
++  G_OBJECT_CLASS (ppd_action_qcom_gpu_parent_class)->finalize (object);
++}
++
++static void
++ppd_action_qcom_gpu_class_init (PpdActionQcomGpuClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  PpdActionClass *action_class = PPD_ACTION_CLASS (klass);
++  object_class->constructor = ppd_action_qcom_gpu_constructor;
++  object_class->finalize = ppd_action_qcom_gpu_finalize;
++  action_class->probe = ppd_action_qcom_gpu_probe;
++  action_class->activate_profile = ppd_action_qcom_gpu_activate_profile;
++}
++
++static void
++ppd_action_qcom_gpu_init (PpdActionQcomGpu *self)
++{
++  (void) self;
++}
+--- /dev/null
++++ b/src/ppd-action-qcom-gpu.h
+@@ -0,0 +1,7 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#pragma once
++
++#include "ppd-action.h"
++
++#define PPD_TYPE_ACTION_QCOM_GPU (ppd_action_qcom_gpu_get_type ())
++G_DECLARE_FINAL_TYPE (PpdActionQcomGpu, ppd_action_qcom_gpu, PPD, ACTION_QCOM_GPU, PpdAction)
 --- /dev/null
 +++ b/src/ppd-driver-qcom-cpufreq.c
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,213 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later */
 +#define G_LOG_DOMAIN "QcomCpufreqDriver"
 +
 +#include "ppd-driver-qcom-cpufreq.h"
 +#include "ppd-utils.h"
 +
++typedef struct {
++  char *governor_path;
++  char *max_path;
++  guint64 max_freq;
++  guint64 saver_freq;
++  guint64 capacity;
++} CpuPolicy;
++
 +struct _PpdDriverQcomCpufreq {
 +  PpdDriverCpu parent_instance;
-+  GPtrArray *governors;
++  GPtrArray *policies;
 +  PpdProfile active_profile;
 +};
 +
 +G_DEFINE_TYPE (PpdDriverQcomCpufreq, ppd_driver_qcom_cpufreq, PPD_TYPE_DRIVER_CPU)
++
++static void
++cpu_policy_free (gpointer data)
++{
++  CpuPolicy *policy = data;
++  g_free (policy->governor_path);
++  g_free (policy->max_path);
++  g_free (policy);
++}
++
++static gboolean
++read_uint (const char *path, guint64 *value)
++{
++  g_autofree char *contents = NULL;
++
++  return g_file_get_contents (path, &contents, NULL, NULL) &&
++         g_ascii_string_to_unsigned (g_strstrip (contents), 10, 0, G_MAXUINT64, value, NULL);
++}
 +
 +static PpdProbeResult
 +ppd_driver_qcom_cpufreq_probe (PpdDriver *driver)
@@ -49,34 +191,83 @@
 +  PpdDriverQcomCpufreq *self = PPD_DRIVER_QCOM_CPUFREQ (driver);
 +  g_autofree char *base = ppd_utils_get_sysfs_path ("/sys/devices/system/cpu/cpufreq");
 +  g_autoptr(GDir) directory = g_dir_open (base, 0, NULL);
++  guint64 lowest_capacity = G_MAXUINT64;
 +  const char *name;
 +
-+  if (!directory)
++  if (!directory || !ppd_utils_match_compatible ("xiaomi,vermeer"))
 +    return PPD_PROBE_RESULT_FAIL;
-+  g_ptr_array_set_size (self->governors, 0);
++  g_ptr_array_set_size (self->policies, 0);
 +  while ((name = g_dir_read_name (directory))) {
 +    g_autofree char *driver_path = NULL;
 +    g_autofree char *available_path = NULL;
++    g_autofree char *max_path = NULL;
++    g_autofree char *related_path = NULL;
++    g_autofree char *capacity_path = NULL;
 +    g_autofree char *driver_name = NULL;
 +    g_autofree char *available = NULL;
++    g_autofree char *related = NULL;
++    g_autofree char *cpu_path = NULL;
 +    g_auto(GStrv) words = NULL;
++    CpuPolicy *policy;
++    char *end;
++    guint64 cpu;
 +
 +    if (!g_str_has_prefix (name, "policy"))
 +      continue;
 +    driver_path = g_build_filename (base, name, "scaling_driver", NULL);
 +    available_path = g_build_filename (base, name, "scaling_available_governors", NULL);
++    related_path = g_build_filename (base, name, "related_cpus", NULL);
 +    if (!g_file_get_contents (driver_path, &driver_name, NULL, NULL) ||
 +        g_strcmp0 (g_strchomp (driver_name), "qcom-cpufreq-hw") != 0 ||
-+        !g_file_get_contents (available_path, &available, NULL, NULL))
++        !g_file_get_contents (available_path, &available, NULL, NULL) ||
++        !g_file_get_contents (related_path, &related, NULL, NULL))
 +      return PPD_PROBE_RESULT_FAIL;
 +    words = g_strsplit_set (available, " \t\r\n", -1);
 +    if (!g_strv_contains ((const char * const *) words, "schedutil") ||
-+        !g_strv_contains ((const char * const *) words, "powersave") ||
 +        !g_strv_contains ((const char * const *) words, "performance"))
 +      return PPD_PROBE_RESULT_FAIL;
-+    g_ptr_array_add (self->governors, g_build_filename (base, name, "scaling_governor", NULL));
++    cpu = g_ascii_strtoull (related, &end, 10);
++    if (end == related || cpu > G_MAXUINT)
++      return PPD_PROBE_RESULT_FAIL;
++    cpu_path = g_strdup_printf ("/sys/devices/system/cpu/cpu%u/cpu_capacity", (guint) cpu);
++    capacity_path = ppd_utils_get_sysfs_path (cpu_path);
++    max_path = g_build_filename (base, name, "cpuinfo_max_freq", NULL);
++    policy = g_new0 (CpuPolicy, 1);
++    g_ptr_array_add (self->policies, policy);
++    if (!read_uint (max_path, &policy->max_freq) || !policy->max_freq ||
++        !read_uint (capacity_path, &policy->capacity) || !policy->capacity)
++      return PPD_PROBE_RESULT_FAIL;
++    policy->governor_path = g_build_filename (base, name, "scaling_governor", NULL);
++    policy->max_path = g_build_filename (base, name, "scaling_max_freq", NULL);
++    lowest_capacity = MIN (lowest_capacity, policy->capacity);
 +  }
-+  return self->governors->len ? PPD_PROBE_RESULT_SUCCESS : PPD_PROBE_RESULT_FAIL;
++  for (guint i = 0; i < self->policies->len; i++) {
++    CpuPolicy *policy = g_ptr_array_index (self->policies, i);
++    g_autofree char *directory_path = g_path_get_dirname (policy->max_path);
++    g_autofree char *table_path = g_build_filename (directory_path, "scaling_available_frequencies", NULL);
++    g_autofree char *table = NULL;
++    g_auto(GStrv) frequencies = NULL;
++    guint64 ceiling;
++
++    if (policy->capacity == lowest_capacity) {
++      policy->saver_freq = policy->max_freq;
++      continue;
++    }
++    ceiling = policy->max_freq * 65 / 100;
++    if (!g_file_get_contents (table_path, &table, NULL, NULL))
++      return PPD_PROBE_RESULT_FAIL;
++    frequencies = g_strsplit_set (table, " \t\r\n", -1);
++    for (guint j = 0; frequencies[j]; j++) {
++      guint64 frequency;
++      if (frequencies[j][0] &&
++          g_ascii_string_to_unsigned (frequencies[j], 10, 1, G_MAXUINT64, &frequency, NULL) &&
++          frequency <= ceiling)
++        policy->saver_freq = MAX (policy->saver_freq, frequency);
++    }
++    if (!policy->saver_freq)
++      return PPD_PROBE_RESULT_FAIL;
++  }
++  return self->policies->len ? PPD_PROBE_RESULT_SUCCESS : PPD_PROBE_RESULT_FAIL;
 +}
 +
 +static gboolean
@@ -84,31 +275,40 @@
 +                                         PpdProfileActivationReason reason, GError **error)
 +{
 +  PpdDriverQcomCpufreq *self = PPD_DRIVER_QCOM_CPUFREQ (driver);
++  g_autoptr(GPtrArray) paths = g_ptr_array_new ();
++  g_autoptr(GPtrArray) values = g_ptr_array_new_with_free_func (g_free);
 +  g_autoptr(GPtrArray) previous = g_ptr_array_new_with_free_func (g_free);
 +  const char *governor;
 +
 +  (void) reason;
 +  switch (profile) {
-+  case PPD_PROFILE_POWER_SAVER: governor = "powersave"; break;
++  case PPD_PROFILE_POWER_SAVER:
 +  case PPD_PROFILE_BALANCED: governor = "schedutil"; break;
 +  case PPD_PROFILE_PERFORMANCE: governor = "performance"; break;
 +  default:
 +    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Unsupported CPU profile");
 +    return FALSE;
 +  }
-+  for (guint i = 0; i < self->governors->len; i++) {
++  for (guint i = 0; i < self->policies->len; i++) {
++    CpuPolicy *policy = g_ptr_array_index (self->policies, i);
++    guint64 max_freq = profile == PPD_PROFILE_POWER_SAVER ? policy->saver_freq : policy->max_freq;
++    g_ptr_array_add (paths, policy->max_path);
++    g_ptr_array_add (values, g_strdup_printf ("%" G_GUINT64_FORMAT, max_freq));
++    g_ptr_array_add (paths, policy->governor_path);
++    g_ptr_array_add (values, g_strdup (governor));
++  }
++  for (guint i = 0; i < paths->len; i++) {
 +    char *value = NULL;
-+    if (!g_file_get_contents (g_ptr_array_index (self->governors, i), &value, NULL, error))
++    if (!g_file_get_contents (g_ptr_array_index (paths, i), &value, NULL, error))
 +      return FALSE;
 +    g_ptr_array_add (previous, g_strchomp (value));
 +  }
-+  for (guint i = 0; i < self->governors->len; i++) {
-+    if (!ppd_utils_write (g_ptr_array_index (self->governors, i), governor, error)) {
++  for (guint i = 0; i < paths->len; i++) {
++    if (!ppd_utils_write (g_ptr_array_index (paths, i), g_ptr_array_index (values, i), error)) {
 +      for (guint j = 0; j < i; j++) {
 +        g_autoptr(GError) rollback_error = NULL;
-+        if (!ppd_utils_write (g_ptr_array_index (self->governors, j),
-+                              g_ptr_array_index (previous, j), &rollback_error))
-+          g_warning ("Cannot restore CPU governor: %s", rollback_error->message);
++        if (!ppd_utils_write (g_ptr_array_index (paths, j), g_ptr_array_index (previous, j), &rollback_error))
++          g_warning ("Cannot restore CPU policy: %s", rollback_error->message);
 +      }
 +      return FALSE;
 +    }
@@ -136,7 +336,7 @@
 +static void
 +ppd_driver_qcom_cpufreq_finalize (GObject *object)
 +{
-+  g_ptr_array_unref (PPD_DRIVER_QCOM_CPUFREQ (object)->governors);
++  g_ptr_array_unref (PPD_DRIVER_QCOM_CPUFREQ (object)->policies);
 +  G_OBJECT_CLASS (ppd_driver_qcom_cpufreq_parent_class)->finalize (object);
 +}
 +
@@ -155,7 +355,7 @@
 +static void
 +ppd_driver_qcom_cpufreq_init (PpdDriverQcomCpufreq *self)
 +{
-+  self->governors = g_ptr_array_new_with_free_func (g_free);
++  self->policies = g_ptr_array_new_with_free_func (cpu_policy_free);
 +  self->active_profile = PPD_PROFILE_BALANCED;
 +}
 --- /dev/null
@@ -168,3 +368,48 @@
 +
 +#define PPD_TYPE_DRIVER_QCOM_CPUFREQ (ppd_driver_qcom_cpufreq_get_type ())
 +G_DECLARE_FINAL_TYPE (PpdDriverQcomCpufreq, ppd_driver_qcom_cpufreq, PPD, DRIVER_QCOM_CPUFREQ, PpdDriverCpu)
+--- a/src/ppd-utils.c
++++ b/src/ppd-utils.c
+@@ -15,6 +15,7 @@
+ #include <fcntl.h>
+ #include <stdio.h>
+ #include <errno.h>
++#include <string.h>
+ 
+ #define PROC_CPUINFO_PATH      "/proc/cpuinfo"
+ 
+@@ -28,6 +29,26 @@
+     root = "/";
+ 
+   return g_build_filename (root, filename, NULL);
++}
++
++gboolean
++ppd_utils_match_compatible (const char *compatible)
++{
++  g_autofree char *path = ppd_utils_get_sysfs_path ("/sys/firmware/devicetree/base/compatible");
++  g_autofree char *contents = NULL;
++  gsize length;
++
++  if (!g_file_get_contents (path, &contents, &length, NULL))
++    return FALSE;
++  for (const char *item = contents; item < contents + length;) {
++    const char *end = memchr (item, '\0', contents + length - item);
++    if (!end)
++      return FALSE;
++    if (g_str_equal (item, compatible))
++      return TRUE;
++    item = end + 1;
++  }
++  return FALSE;
+ }
+ 
+ gboolean
+--- a/src/ppd-utils.h
++++ b/src/ppd-utils.h
+@@ -34,3 +34,5 @@
+                                     GCompareFunc  func,
+                                     gpointer      user_data);
+ gboolean ppd_utils_match_cpu_vendor (const char *vendor);
++
++gboolean ppd_utils_match_compatible (const char *compatible);

@@ -16,10 +16,11 @@
   "root_image_mib": 12288,
   "home_image_mib": 512,
   "root_device": "/dev/sda31",
-  "kernel_set": "output/gentoo-image-kernel/kernel-btrfs",
+  "kernel_set": "output/gentoo-image-kernel/kernel-btrfs-waydroid",
   "kernel_cross_compile": "aarch64-linux-gnu-",
   "private_hardware": "private/phone-hardware",
   "bsp_bundle": "output/gentoo-image-bsp",
   "password_hash_file": "private/gentoo-passwords.json",
-  "disable_modem": false
+  "disable_modem": false,
+  "waydroid": true
 }

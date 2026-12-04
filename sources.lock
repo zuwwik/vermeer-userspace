@@ -1,7 +1,7 @@
 {
   "vermeer-userspace": {
     "url": "https://github.com/zuwwik/vermeer-userspace.git",
-    "revision": "73923378761f92a7c3caa85ffd489b9d5f3695aa"
+    "revision": "45a3456c04af7bcdc0a3015af206fba5e5f93a6c"
   },
   "vermeer-camera": {
     "url": "https://github.com/zuwwik/vermeer-camera.git",
@@ -33,7 +33,7 @@
   },
   "kernel": {
     "url": "https://github.com/zuwwik/vermeer-mainline.git",
-    "revision": "f799d37436d7c40bd838d65224d9b0b55a8f9d25"
+    "revision": "4844081afd3a41f5c3223c3e47aa117fc9d64deb"
   },
   "u-boot": {
     "url": "https://github.com/zuwwik/vermeer-u-boot.git",

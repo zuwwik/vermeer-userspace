@@ -1,0 +1,9 @@
+--- a/data/configs/config_base
++++ b/data/configs/config_base
+@@ -14,5 +14,5 @@
+ lxc.include = /var/lib/waydroid/lxc/waydroid/config_nodes
+ lxc.include = /var/lib/waydroid/lxc/waydroid/config_session
+ 
+-lxc.hook.post-stop = /dev/null
++lxc.hook.post-stop = /usr/bin/true
+ 

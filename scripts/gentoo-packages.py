@@ -11,11 +11,12 @@ PACKAGES = {
     'libfprint': ('sys-auth/libfprint', '1.94.100-r3', '2'),
     'sensors': ('sys-apps/iio-sensor-proxy', '3.9-r3', '0'),
     'audio': ('sys-apps/vermeer-audio', '0.1-r1', '0'),
+    'camera': ('sys-apps/vermeer-camera', '0.1-r1', '0'),
     'controls': ('sys-apps/vermeer-controls', '0.1-r1', '0'),
     'fingerprint': ('sys-apps/vermeer-fingerprint', '0.1-r1', '0'),
     'fingerprint-ui': ('sys-apps/vermeer-fingerprint-ui', '0.1-r1', '0'),
     'vaapi': ('media-libs/qcom-va-driver', '1.1.1-r1', '0'),
-    'libgbinder': ('dev-libs/libgbinder', '1.1.54-r1', '0'),
+    'libgbinder': ('dev-libs/gbinder', '1.1.54-r1', '0'),
     'libglibutil': ('dev-libs/libglibutil', '1.0.83-r1', '0'),
     'libssc': ('dev-libs/libssc', '0.4.4-r1', '0'),
     'hexagonrpc': ('sys-apps/hexagonrpc', '0.5.0-r1', '0'),
@@ -31,7 +32,9 @@ BASE_DEPENDENCIES = {
     'libssc': ['dev-libs/glib:2', 'net-libs/libqrtr-glib', 'dev-libs/protobuf-c'],
     'libgbinder': ['dev-libs/glib:2'], 'libglibutil': ['dev-libs/glib:2'],
     'vaapi': ['media-libs/libva', 'x11-libs/libdrm'],
-    'camera': ['dev-python/pygobject', 'media-libs/gstreamer', 'media-video/wireplumber'],
+    'camera': ['dev-python/pygobject', 'media-libs/gstreamer[introspection]',
+               'media-libs/gst-plugins-base', 'media-libs/gst-plugins-good',
+               'media-video/pipewire[gstreamer]', 'media-video/wireplumber'],
     'plasma-camera': ['dev-qt/qtbase:6', 'dev-qt/qtdeclarative:6', 'dev-qt/qtsensors:6',
                       'dev-qt/qtmultimedia:6', 'media-gfx/exiv2', 'kde-frameworks/kirigami:6',
                       'kde-frameworks/kconfig:6', 'kde-frameworks/ki18n:6',
@@ -40,6 +43,7 @@ BASE_DEPENDENCIES = {
     'fingerprint-ui': ['dev-qt/qtbase:6', 'dev-qt/qtdeclarative:6', 'dev-qt/qtwayland:6'],
     'fingerprint': ['sys-auth/fprintd'],
     'kde-controls': ['dev-python/pygobject', 'kde-plasma/libkscreen:6'],
+    'waydroid': ['app-containers/waydroid', 'dev-libs/wayland', 'dev-libs/glib:2'],
 }
 
 

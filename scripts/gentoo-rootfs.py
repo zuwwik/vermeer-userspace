@@ -18,9 +18,10 @@ import sys
 import time
 import urllib.request
 import uuid
+import zipfile
 
 PROJECT = Path(__file__).resolve().parents[1]
-PHASES = ('fetch', 'extract', 'configure', 'packages', 'flatpak', 'kernel', 'sdk', 'bsp', 'firmware', 'finalize', 'uboot', 'images')
+PHASES = ('fetch', 'extract', 'configure', 'packages', 'flatpak', 'kernel', 'sdk', 'bsp', 'waydroid', 'firmware', 'finalize', 'uboot', 'images')
 PACKAGES = [
     'kde-plasma/plasma-meta', 'gui-apps/sddm', 'kde-apps/gwenview', 'www-client/firefox-bin',
     'kde-apps/dragon', 'kde-apps/ark', 'app-arch/unrar', 'dev-vcs/git', 'kde-apps/kate',
@@ -34,6 +35,7 @@ PACKAGES = [
     'net-wireless/wireless-regdb',
     'net-wireless/iw', 'sys-auth/rtkit', 'dev-qt/qtvirtualkeyboard:6',
     'sys-power/power-profiles-daemon', 'kde-plasma/polkit-kde-agent',
+    'net-vpn/wireguard-tools', 'net-vpn/openvpn', 'net-vpn/networkmanager-openvpn',
     'dev-libs/feedbackd::vermeer-gentoo',
     'dev-qt/qtsensors:6', 'dev-qt/qtmultimedia:6', 'media-gfx/exiv2',
     'kde-frameworks/extra-cmake-modules',
@@ -90,6 +92,24 @@ class Gentoo:
             raise ValueError('Use a regular user UID supported by the namespace mapping')
         if not isinstance(config.get('disable_modem', False), bool):
             raise ValueError('disable_modem must be a JSON boolean')
+        if not isinstance(config.get('waydroid', False), bool):
+            raise ValueError('waydroid must be a JSON boolean')
+
+    def packages_requested(self):
+        return PACKAGES + (['app-containers/waydroid::vermeer-gentoo'] if self.c.get('waydroid', False) else [])
+
+    def vpn_portage_config(self):
+        self.write('/etc/portage/package.accept_keywords/vermeer-vpn',
+                   'net-vpn/networkmanager-openvpn ~arm64\n')
+
+    def waydroid_portage_config(self):
+        if self.c.get('waydroid', False):
+            self.write('/etc/portage/package.use/vermeer-waydroid',
+                       'app-containers/lxc seccomp -apparmor\n'
+                       'app-containers/waydroid -apparmor\n'
+                       'sys-libs/libcap static-libs\n')
+            self.write('/etc/portage/package.accept_keywords/vermeer-waydroid',
+                       'app-containers/lxc ~arm64\n')
 
     def save(self):
         temporary = self.state_file.with_suffix('.new')
@@ -257,7 +277,7 @@ media-libs/gstreamer introspection
 media-libs/gst-plugins-base introspection
 media-libs/libv4l utils
 kde-plasma/plasma-meta systemd -elogind bluetooth networkmanager sddm virtualkeyboard -webengine
-media-video/pipewire sound-server pipewire-alsa bluetooth pulseaudio -modemmanager -libcamera
+media-video/pipewire sound-server pipewire-alsa bluetooth pulseaudio gstreamer -modemmanager -libcamera
 www-client/firefox-bin wayland
 ''')
         network_flags = '-bluetooth -modemmanager' if c.get('disable_modem', False) else 'bluetooth modemmanager'
@@ -296,6 +316,8 @@ env-update
 
     def packages(self):
         self.desktop_config()
+        self.vpn_portage_config()
+        self.waydroid_portage_config()
         shutil.copytree(PROJECT / 'portage', self.root / 'var/db/repos/vermeer-gentoo', dirs_exist_ok=True)
         self.write('/etc/portage/repos.conf/vermeer-gentoo.conf',
                    '[vermeer-gentoo]\nlocation = /var/db/repos/vermeer-gentoo\nmasters = gentoo\nauto-sync = no\n')
@@ -348,9 +370,9 @@ env-update
             self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', *rebuild])
         self.chroot(['/usr/bin/emerge', '--usepkg=n',
                      '--getbinpkg=n', '--update', '--deep',
-                     '--newuse', '--oneshot', '@world', *PACKAGES])
+                     '--newuse', '--oneshot', '@world', *self.packages_requested()])
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', 'dev-lang/go-bootstrap'])
-        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace', *PACKAGES])
+        self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace', *self.packages_requested()])
         if bootstrap.exists():
             bootstrap.unlink()
             self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--oneshot', '--newuse', 'dev-python/pillow'])
@@ -416,6 +438,54 @@ env-update
         self.write('/etc/portage/package.mask/vermeer-firmware',
                    '# Firmware is supplied by the verified device export.\nsys-kernel/linux-firmware\n')
 
+    def waydroid(self):
+        if not self.c.get('waydroid', False):
+            return
+        lock = json.loads((PROJECT / 'waydroid-images.lock').read_text())
+        destination = self.root / 'etc/waydroid-extra/images'
+        destination.mkdir(parents=True, exist_ok=True)
+        for name, item in lock['images'].items():
+            target = destination / (name + '.img')
+            if target.is_file() and hash_file(target) == item['image_sha256']:
+                continue
+            if target.exists():
+                raise ValueError('Existing Android image differs from the lock: ' + str(target))
+            archive = self.downloads / item['filename']
+            if archive.name != item['filename']:
+                raise ValueError('Invalid image archive filename')
+            if not archive.exists():
+                temporary = archive.with_suffix('.download')
+                with urllib.request.urlopen(item['url'], timeout=60) as source, temporary.open('wb') as output:
+                    shutil.copyfileobj(source, output, 4 * 1024 * 1024)
+                temporary.replace(archive)
+            if archive.stat().st_size != item['size'] or hash_file(archive) != item['id']:
+                raise ValueError('Android image archive checksum mismatch: ' + str(archive))
+            temporary = target.with_suffix('.new')
+            with zipfile.ZipFile(archive) as source:
+                if source.namelist() != [name + '.img']:
+                    raise ValueError('Unexpected Android archive contents')
+                with source.open(name + '.img') as content, temporary.open('wb') as output:
+                    shutil.copyfileobj(content, output, 4 * 1024 * 1024)
+                    output.flush()
+                    os.fsync(output.fileno())
+            if hash_file(temporary) != item['image_sha256']:
+                raise ValueError('Extracted Android image checksum mismatch')
+            temporary.replace(target)
+        self.write('/etc/modules-load.d/vermeer-waydroid.conf',
+                   (PROJECT / 'configs/kernel/waydroid.modules').read_text())
+        self.write('/etc/systemd/system/vermeer-waydroid-setup.service',
+                   '[Unit]\nDescription=Configure Vermeer Android bridges\n'
+                   'After=local-fs.target systemd-modules-load.service\n'
+                   'Before=waydroid-container.service\n'
+                   'ConditionPathExists=!/var/lib/vermeer-waydroid/configured.json\n'
+                   '[Service]\nType=oneshot\nTimeoutStartSec=180\n'
+                   'ExecStart=/usr/local/sbin/vermeer-waydroid-setup --initialize --uid ' +
+                   str(self.c['uid']) + '\nRemainAfterExit=yes\n')
+        self.write('/etc/systemd/system/waydroid-container.service.d/vermeer.conf',
+                   '[Unit]\nRequires=vermeer-waydroid-setup.service\n'
+                   'After=vermeer-waydroid-setup.service\n')
+        self.chroot(['/bin/systemctl', 'enable', 'waydroid-container.service'])
+
     def firmware(self):
         from firmware_inputs import install, load
         if 'bsp' not in self.state['completed']:
@@ -429,6 +499,8 @@ env-update
         bundle = PROJECT / self.c['bsp_bundle']
         manifest = json.loads((bundle / 'manifest.json').read_text())
         required = {'audio', 'sensors', 'camera', 'plasma-camera', 'fingerprint', 'fingerprint-ui', 'vaapi', 'haptics'}
+        if self.c.get('waydroid', False):
+            required.add('waydroid')
         if manifest['libc'] != 'glibc' or not required <= set(manifest['components']):
             raise ValueError('Build the full glibc BSP first; see GENTOO_INSTALL_3IMAGES.md')
         if not manifest.get('contains_private_inputs'):
@@ -470,10 +542,13 @@ env-update
     def kernel(self):
         c = json.loads((PROJECT / 'config.example.json').read_text())
         c.update(cross_compile=self.c['kernel_cross_compile'],
-                 build_dir='build/gentoo-image-kernel', output=str(Path(self.c['kernel_set']).parent))
+                 build_dir=self.c.get('kernel_build_dir', 'build/gentoo-image-kernel'),
+                 output=str(Path(self.c['kernel_set']).parent))
         config = self.work / 'kernel-config.json'
         config.write_text(json.dumps(c, indent=2) + '\n')
         options = ['--disable-modem'] if self.c.get('disable_modem', False) else []
+        if self.c.get('waydroid', False):
+            options.append('--waydroid')
         run([sys.executable, PROJECT / 'scripts/build-kernel.py', '--config', config,
              '--btrfs', '--camera-loopback', *options])
 
@@ -494,9 +569,11 @@ env-update
         run(['cp', '-a', str(uapi) + '/.', sdk / 'usr/include'])
         c = json.loads((PROJECT / 'config.example.json').read_text())
         c.update(cross_compile='', sysroot='/opt/vermeer-build-rootfs-files/' +
-                 str(sdk.relative_to(PROJECT)), build_dir='build/gentoo-image-bsp',
+                 str(sdk.relative_to(PROJECT)),
+                 build_dir=self.c.get('bsp_build_dir', 'build/gentoo-image-bsp'),
                  output=self.c['bsp_bundle'], qt_host_path='/usr', common_flags=self.c['common_flags'])
-        c['components'] = [name for name in c['components'] if name != 'waydroid']
+        if not self.c.get('waydroid', False):
+            c['components'] = [name for name in c['components'] if name != 'waydroid']
         if 'usb' not in c['components']:
             c['components'].append('usb')
         if 'plasma-camera' not in c['components']:
@@ -511,8 +588,10 @@ env-update
 
     def finalize(self):
         self.desktop_config()
+        self.vpn_portage_config()
+        self.waydroid_portage_config()
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace',
-                     *PACKAGES, 'sys-apps/vermeer-bsp::vermeer'])
+                     *self.packages_requested(), 'sys-apps/vermeer-bsp::vermeer'])
         from firmware_inputs import load, verify
         verify(self.root, load(PROJECT / self.c['private_hardware']))
         kernel = (PROJECT / self.c['kernel_set']).resolve()
@@ -675,7 +754,8 @@ print('BSP runtime library resolution: PASS')
     def initramfs_devices(self, image):
         """Serialize early device nodes without mknod privileges on the PC."""
         config = json.loads((self.work / 'kernel-config.json').read_text())
-        tool = PROJECT / config['build_dir'] / 'kernel-btrfs/usr/gen_init_cpio'
+        flavor = 'kernel-btrfs-waydroid' if self.c.get('waydroid', False) else 'kernel-btrfs'
+        tool = PROJECT / config['build_dir'] / flavor / 'usr/gen_init_cpio'
         marker = self.work / 'early_cpio'
         marker.write_text('1\n')
         listing = self.work / 'initramfs-devices.list'

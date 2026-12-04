@@ -235,6 +235,8 @@ def build_component(b, name):
             b.put(s / 'waydroid' / source, '/usr/share/doc/vermeer-bsp/licenses/waydroid/' + dest)
         b.put(s / 'waydroid/prebuilt/android13-arm64/libminigbm_gralloc_gbm_mesa.so',
               '/usr/local/share/vermeer-waydroid/libminigbm_gralloc_gbm_mesa.so')
+        b.put(ROOT / 'waydroid-images.lock', '/usr/local/share/vermeer-waydroid/images.lock', 0o644)
+        b.put(ROOT / 'scripts/setup-waydroid.py', '/usr/local/sbin/vermeer-waydroid-setup', 0o755)
         if (s / 'waydroid/sensors').exists():
             bridge = s / 'waydroid/sensors'
             flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'libgbinder',

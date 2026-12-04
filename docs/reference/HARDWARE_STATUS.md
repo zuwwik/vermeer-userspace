@@ -1,7 +1,7 @@
 # Состояние аппаратуры на 04.12.2026
 
 Актуальный Gentoo ARM64/glibc, Plasma Wayland, ядро
-`7.2.0-vermeer-rootfs-btrfs` (`f799d374`). Works относится к указанной проверке,
+`7.2.0-vermeer-stable` (`4844081af`). Works относится к указанной проверке,
 а не к безусловной гарантии стабильности. Отчёты пользователя и свежие проверки
 указаны явно. Тест нового установочного образа учитывается отдельно.
 
@@ -18,15 +18,15 @@
 | KDE authorization agent | Works | Polkit KDE Agent 6.7.6 is installed and registered for the graphical session |
 | Vibration | Works | Force-feedback motor and Plasma Keyboard key feedback confirmed by user |
 | Fingerprint | Works | Enrollment, positive/negative verification and lockscreen unlock. Idle request survived 130 seconds with HBM off; actual unlock after deep sleep verified. KDE/PAM and fprintd suspend/release fixes are required |
-| Cameras | Works | Three cameras captured real frames; patched Plasma Camera installed. Image quality is below Android: software ISP, no claim of stock HDR/OIS processing or full-resolution parity |
+| Cameras | Works | Three cameras captured real frames natively and through the Android camera API, including after suspend. MM0 keepalive fix prevents the reproduced CAMSS/RPMh stall. Patched Plasma Camera installed; software ISP quality remains below stock Android |
 | GPU / Vulkan | Works | Adreno 740, Mesa Turnip 26.2.7, Vulkan 1.4 device; GPU firmware is available in initramfs and loaded at boot |
 | Iris VAAPI decode | Works | Actual 4K H.264 hardware decoding; other advertised codec profiles need separate stream tests |
 | Iris VAAPI encode | Works | H.264 hardware encode and decode of the resulting stream |
 | Accelerometer / rotation | Works | Sensor events and user-confirmed auto-rotation; automatic SSC/proxy startup verified after reboot |
 | Ambient light / automatic brightness | Partial | Rear ALS reports lux and is the chosen sensor. Actual ClaimLight/ReleaseLight and DSP measurement-disable verified; KDE brightness curve fix undergoing validation. Front TCS3720 is not enabled |
-| Compass / proximity / gyroscope | Not tested | Support in SSC stack; no fresh end-to-end test of each sensor on this Gentoo build |
+| Compass / proximity / gyroscope | Works | Fresh Android SensorManager events from all five physical sensors, finite values and increasing timestamps; native SSC remains available |
 | UFS / Btrfs | Works | Normal boot/read/write; read-only scrub of root found no errors, device counters zero |
-| Zstd root image | Partial | Corrected mkfs 7.3 image mounted and all compressed/random/inline test files matched SHA256 on the phone; full rebuilt image boot pending |
+| Zstd root image | Works | Complete mkfs 7.3 release image booted on the phone with compress=zstd:3. Root and home scrubs passed; Btrfs device error counters remain zero |
 | ESP / FAT32 | Works | 4096-byte logical sectors; mounted /boot and subsequent Linux boot |
 | USB device / serial | Works | Live USB console access |
 | USB host in Linux | Not tested | Needs fresh physical OTG test |
@@ -34,12 +34,20 @@
 | U-Boot menu / Linux boot | Works | Previously tested menu and Linux boot; Android chainloading not supported by this stable setup |
 | Battery monitoring | Works | Capacity, voltage, current and temperature readable; accuracy not calibrated |
 | Charging | Partial | USB charging detected; maximum charging power and long-duration behavior not validated |
-| CPU power profiles | Works | KDE power-saver/balanced/performance; governor readback verified on all CPU clusters, frequency limits unchanged |
+| CPU / GPU power profiles | Works | Saver uses schedutil with big-cluster ceilings 1.786/1.843 GHz; little cluster unchanged. Balanced restores full CPU ranges and dynamic GPU. Performance selects CPU/GPU performance governors at stock limits. Readback and resume tested; battery-life gain not measured |
+| VPN | Works | WireGuard encrypted IPv4 and IPv6 traffic passed between isolated network namespaces; TUN and XFRM interfaces created. OpenVPN and its NetworkManager plugin installed; external provider configuration not tested |
 | Thermal management | Partial | Kernel thermal controls remain enabled; temperature readable, full thermal validation not performed |
 | Suspend / resume | Works | Repeated short Gentoo deep-suspend cycles without device failures; fingerprint unlock after wake tested. Long standalone sleep and overnight drain are not measured |
 | Reboot / shutdown | Partial | Linux reboot observed; prolonged shutdown and no-USB behavior need repeated testing |
 | Cellular modem / GNSS | Disabled | This individual device has damaged EFS/NV. Public kernel defaults keep modem enabled; private DTB disables it |
-| Waydroid on this Gentoo image | Not tested | Earlier Nura camera/sensor/codec bridges exist; fresh Gentoo integration not yet validated |
+| Waydroid on this Gentoo image | Partial | Android 13 ARM64-only boots; app-UID HTTPS, three camera streams and five physical sensors tested. Iris H.264 4K decode and H.264 encode passed concurrently with Linux VA-API. Other Android codec profiles retain software implementations; Android cgroup-v1 policy is not fully reproduced on this cgroup-v2 host |
 | NFC / infrared | Not tested | No fresh functional test |
+
+Known boot warnings remain for a PMIC probe and audio device-link ordering.
+Known log limitations: a single GMU fenced-register delay was observed without
+a GPU reset or hang during the media checks. Android still reports cgroup-v1
+policy limitations on the cgroup-v2 host. The newly integrated release image
+has not been created or boot-tested; the Zstd row describes the previous image
+that was actually booted. Short tests do not establish overnight stability.
 
 [Отдельный репозиторий статуса](https://github.com/zuwwik/vermeer-linux-status).

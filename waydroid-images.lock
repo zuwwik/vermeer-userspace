@@ -1,0 +1,26 @@
+{
+  "arch": "arm64_only",
+  "android_api": 33,
+  "images": {
+    "system": {
+      "datetime": 1790490369,
+      "filename": "lineage-20.0-20260927-VANILLA-waydroid_arm64_only-system.zip",
+      "id": "a7806741ea8ca5be917d0c66b031d97a60abb7a95031ca5b35c40620b6273ccd",
+      "romtype": "VANILLA",
+      "size": 733009660,
+      "url": "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64_only/lineage-20.0-20260927-VANILLA-waydroid_arm64_only-system.zip/download",
+      "version": "20.0",
+      "image_sha256": "890bb709c06c68e95f7d35809996f3142bac67db741fc824b5f8617b0f5c13dd"
+    },
+    "vendor": {
+      "datetime": 1792665099,
+      "filename": "lineage-20.0-20261022-MAINLINE-waydroid_arm64_only-vendor.zip",
+      "id": "b634f6376cd20accfa835a78381e16f076057f8ca9a538a17282f25af04b44cc",
+      "romtype": "MAINLINE",
+      "size": 77356908,
+      "url": "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64_only/lineage-20.0-20261022-MAINLINE-waydroid_arm64_only-vendor.zip/download",
+      "version": "20.0",
+      "image_sha256": "629befa189a36fc82d35723efcc00b01e01cfee08e9f3d09872c063855863ad1"
+    }
+  }
+}

@@ -173,7 +173,7 @@ Dhcpcd устанавливается как инструмент, но отде
 одновременно с NetworkManager. SDDM, NetworkManager, BlueZ и SSH включаются,
 автоматического входа в KDE нет. Личных KWin/Plasma настроек Nura в rootfs нет.
 
-Zram настроен на12288MiB логического объёма с zstd; физическая память расходуется
+Zram настроен на12288MiB логического объёма с lzo-rle; физическая память расходуется
 по мере заполнения. После загрузки проверять `zramctl` и `swapon --show`.
 
 ## 5. Ядро, SDK, аппаратные компоненты
@@ -182,6 +182,7 @@ Zram настроен на12288MiB логического объёма с zstd; 
 ./build-gentoo.sh kernel
 ./build-gentoo.sh sdk
 ./build-gentoo.sh bsp
+./build-gentoo.sh waydroid
 ./build-gentoo.sh firmware
 ```
 
@@ -207,6 +208,29 @@ SSC/libssc/proxy, UCM/topology, haptics, Iris VAAPI, power/udev helpers. Пол�
 локальные BSP distfiles: их ebuild имеют RESTRICT=fetch и используют эти архивы
 для повторной установки. Обычные скачиваемые distfiles и временные сборки удаляются;
 Portage metadata и world сохраняются.
+
+`waydroid=true` добавляет Waydroid 1.6.3-r1, LXC, native SSC-мост и проверенные
+Android 13 ARM64-only VANILLA/MAINLINE образы из `waydroid-images.lock`.
+Этап `waydroid` сверяет SHA256 архивов и распакованных образов; контейнер на ПК
+не запускается. При первом старте служба `vermeer-waydroid-setup` создаёт
+конфигурацию, ставит Codec2/камеру/gralloc в overlay и сохраняет резервные копии.
+Личные данные Android не входят в образ rootfs. Для системы без контейнера
+задайте `waydroid=false` и используйте отдельный `kernel_set` без суффикса `-waydroid`.
+
+Вариант `kernel-btrfs-waydroid` включает legacy iptables и traffic control,
+нужные Android netd. Во всех вариантах версия ядра — `7.2.0-vermeer-stable`;
+Image, DTB и модули необходимо брать из одного согласованного набора.
+Host использует свой nftables; установщик не очищает его правила. PipeWire
+собирается с `gstreamer`, поскольку мост камеры использует `pipewiresrc`.
+Сокет датчиков настраивается под UID из config и `wayland-0`; при другом имени
+дисплея измените `/etc/systemd/system/vermeer-waydroid-sensors.service.d/session.conf`.
+
+Android использует Iris для H.264/VP9 Profile 0 decode и H.264 encode.
+Остальные форматы сохраняют программные реализации Android; native Linux
+сохраняет собственный VA-API. Проверены параллельные аппаратные сеансы Linux и
+Android, все три камеры и реальные события пяти датчиков. Совместимость каждого
+стороннего приложения отдельно не гарантируется. Больше деталей — в
+`/usr/local/share/vermeer-waydroid/README.md` установленного BSP.
 
 Текущий аппаратный export уже сохранён в `private/phone-hardware`:596 файлов,
 без биометрических шаблонов и SSH-ключей. Он содержит проверенный профиль/firmware
@@ -319,10 +343,18 @@ SDDM использует Qt Virtual Keyboard и масштаб 3, Plasma Keyboa
 соответствующая исходнику KScreenLocker, и устанавливается desktop-файл overlay.
 PowerDevil блокирует сессию перед гашением экрана кнопкой питания.
 
-Power Profiles Daemon получает отдельный qcom-cpufreq backend. Три профиля меняют
-только поддерживаемый governor всех CPU clusters: powersave/schedutil/performance.
-Напряжения, частотные ограничения и защита от перегрева не меняются. Balanced —
-обычный исходный режим; performance выбирайте осознанно под нагрузку.
+Ядро включает WireGuard, TUN, IPv4/IPv6 policy routing, XFRM/IPsec и PPP/L2TP.
+Устанавливаются wireguard-tools, OpenVPN и плагин OpenVPN для NetworkManager.
+Проверен зашифрованный WireGuard-туннель с IPv4 и IPv6 между двумя изолированными
+network namespace. Подключение к внешнему VPN зависит от настроек провайдера.
+
+Power Profiles Daemon получает backend для CPU и отдельное действие для Adreno
+на Vermeer. Balanced использует schedutil и динамический GPU. Performance
+выбирает штатные максимумы CPU и governor performance у GPU. Power-saver
+сохраняет schedutil, ограничивая только большие CPU-кластеры до 1,79/1,84 ГГц;
+малые ядра и динамическое управление GPU сохраняются. Напряжения и термозащита
+не меняются. Детали и ограничения измерений — в
+[управлении питанием](../hardware/POWER_MANAGEMENT.md).
 
 При обычной повторной сборке Portage использует `COMMON_FLAGS`, `CFLAGS` и
 `CXXFLAGS` из `/etc/portage/make.conf`. Текущий preset:
