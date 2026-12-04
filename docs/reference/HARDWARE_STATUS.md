@@ -43,6 +43,10 @@
 | Waydroid on this Gentoo image | Partial | Android 13 ARM64-only boots; app-UID HTTPS, three camera streams and five physical sensors tested. Iris H.264 4K decode and H.264 encode passed concurrently with Linux VA-API. Other Android codec profiles retain software implementations; Android cgroup-v1 policy is not fully reproduced on this cgroup-v2 host |
 | NFC / infrared | Not tested | No fresh functional test |
 
+The current stable kernel and newly generated generic initramfs rebooted
+successfully; VA-API, live camera frames and sensor availability were checked
+after that boot.
+
 Known boot warnings remain for a PMIC probe and audio device-link ordering.
 Known log limitations: a single GMU fenced-register delay was observed without
 a GPU reset or hang during the media checks. Android still reports cgroup-v1
