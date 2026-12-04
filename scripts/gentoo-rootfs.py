@@ -47,7 +47,8 @@ PACKAGES = [
     'dev-qt/qtbase:6', 'dev-qt/qtdeclarative:6', 'dev-qt/qtwayland:6',
     'dev-python/jinja2', 'dev-python/pyyaml', 'dev-python/ply',
 ]
-FLATPAKS = ('org.telegram.desktop', 'com.github.wwmm.easyeffects', 'org.kde.qmlkonsole')
+FLATPAKS = ('org.telegram.desktop', 'com.github.wwmm.easyeffects', 'org.kde.qmlkonsole',
+            'md.obsidian.Obsidian')
 
 
 def run(argv, **kw):

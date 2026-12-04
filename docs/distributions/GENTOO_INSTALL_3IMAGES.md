@@ -149,7 +149,7 @@ ARM64/glibc Plasma/systemd профиль по актуальному списк
 ```
 
 Packages обновляет @world и устанавливает Plasma, SDDM/Breeze, Gwenview, Firefox-bin,
-Dragon, Ark, unrar, Git, Kate, Kitty, Dolphin, Plasma System Monitor, KCalc,
+Dragon, Ark, unrar, Git, Kate, Dolphin, Plasma System Monitor, KCalc,
 qBittorrent, sudo/nano/fastfetch, NetworkManager/BlueZ, PipeWire/WirePlumber,
 wireless-regdb и developer dependencies аппаратной поддержки.
 [Firefox-bin доступен для ARM64](https://packages.gentoo.org/packages/www-client/firefox-bin).
@@ -162,9 +162,10 @@ Bluetooth DUN. BlueZ, Bluetooth audio/input и PipeWire bluetooth остаютс
 Stock PipeWire собирается без своего libcamera plugin: этот plugin принадлежит
 собранному BSP и устанавливается отдельным ebuild с нужной libcamera.
 
-Telegram Desktop и EasyEffects устанавливаются system Flatpak из Flathub с
-проверкой `remote-info --arch=aarch64`. App IDs: `org.telegram.desktop`,
-`com.github.wwmm.easyeffects`. Если нужной ARM64 ветки нет, этап останавливается;
+Telegram Desktop, EasyEffects, QMLKonsole и Obsidian устанавливаются system Flatpak
+из Flathub с проверкой `remote-info --arch=aarch64`. App IDs: `org.telegram.desktop`,
+`com.github.wwmm.easyeffects`, `org.kde.qmlkonsole`, `md.obsidian.Obsidian`.
+Если нужной ARM64 ветки нет, этап останавливается;
 он не подставляет x86_64 пакет молча. Пользовательские данные приложений не копируются.
 
 Proprietary `app-arch/rar` не имеет подтверждённой ARM64 версии в проверенном
