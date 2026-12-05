@@ -12,6 +12,14 @@ rootfs на ПК, а обновление дерева на ПК не устан
 
 ## Работающий телефон
 
+В новом образе скрипт также установлен как `vermeer-update-gentoo`, а эта
+инструкция — в `/usr/share/doc/vermeer/UPDATING_GENTOO.md`. Например:
+
+```sh
+sudo vermeer-update-gentoo phone --sync --flatpak
+sudo vermeer-update-gentoo phone --apply --flatpak --make-jobs 3
+```
+
 Скопируйте этот репозиторий на телефон или используйте его уже имеющуюся копию.
 Сначала обновите подписанный снимок Portage и посмотрите доступные версии:
 

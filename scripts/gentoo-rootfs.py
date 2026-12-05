@@ -610,6 +610,10 @@ env-update
         self.desktop_config()
         self.vpn_portage_config()
         self.waydroid_portage_config()
+        self.write('/usr/local/sbin/vermeer-update-gentoo',
+                   (PROJECT / 'scripts/update-gentoo.py').read_text(), 0o755)
+        self.write('/usr/share/doc/vermeer/UPDATING_GENTOO.md',
+                   (PROJECT / 'docs/maintenance/UPDATING_GENTOO.md').read_text())
         self.chroot(['/usr/bin/emerge', '--usepkg=n', '--getbinpkg=n', '--noreplace',
                      *self.packages_requested(), 'sys-apps/vermeer-bsp::vermeer'])
         from firmware_inputs import load, verify
