@@ -25,7 +25,7 @@
 | Accelerometer / rotation | Works | Sensor events and user-confirmed auto-rotation; automatic SSC/proxy startup verified after reboot |
 | Ambient light / automatic brightness | Partial | Rear ALS reports lux and is the chosen sensor. Actual ClaimLight/ReleaseLight and DSP measurement-disable verified; KDE brightness curve fix undergoing validation. Front TCS3720 is not enabled |
 | Compass / proximity / gyroscope | Works | Fresh Android SensorManager events from all five physical sensors, finite values and increasing timestamps; native SSC remains available |
-| UFS / Btrfs | Works | Normal boot/read/write; read-only scrub of root found no errors, device counters zero |
+| UFS / Btrfs | Works | Full read-only root/home scrubs and 512 MiB fsync/SHA write-read checks passed; device counters zero |
 | Zstd root image | Works | Complete mkfs 7.3 release image booted on the phone with compress=zstd:3. Root and home scrubs passed; Btrfs device error counters remain zero |
 | ESP / FAT32 | Works | 4096-byte logical sectors; mounted /boot and subsequent Linux boot |
 | USB device / serial | Works | Live USB console access |
@@ -36,8 +36,8 @@
 | Charging | Works | USB charging detected; maximum charging power and long-duration behavior not validated |
 | CPU / GPU power profiles | Works | Saver uses schedutil with big-cluster ceilings 1.786/1.843 GHz; little cluster unchanged. Balanced restores full CPU ranges and dynamic GPU. Performance selects CPU/GPU performance governors at stock limits. Readback and resume tested; battery-life gain not measured |
 | VPN | Works | WireGuard encrypted IPv4 and IPv6 traffic passed between isolated network namespaces; TUN and XFRM interfaces created. OpenVPN and its NetworkManager plugin installed; external provider configuration not tested |
-| Thermal management | Partial | Kernel thermal controls remain enabled; temperature readable, full thermal validation not performed |
-| Suspend / resume | Works | Repeated short Gentoo deep-suspend cycles without device failures; fingerprint unlock after wake tested. Long standalone sleep and overnight drain are not measured |
+| Thermal management | Partial | Stock thermal throttling observed during mixed load; protection unchanged. Some test attempts were stopped by conservative temperature guards; no overnight thermal/battery validation |
+| Suspend / resume | Works | Five measured 24–25 second deep-sleep cycles without USB passed; cameras, Iris, microphone and sensors available afterward. Fingerprint unlock after wake previously tested. USB-connected tests woke early; overnight drain is unmeasured |
 | Reboot / shutdown | Partial | Linux reboot observed; prolonged shutdown and no-USB behavior need repeated testing |
 | Cellular modem / GNSS | Disabled | This individual device has damaged EFS/NV. Public kernel defaults keep modem enabled; private DTB disables it |
 | Waydroid on this Gentoo image | Works | Android 13 ARM64-only boots; app-UID HTTPS, three camera streams and five physical sensors tested. Iris H.264 4K decode and H.264 encode passed concurrently with Linux VA-API. Other Android codec profiles retain software implementations; Android cgroup-v1 policy is not fully reproduced on this cgroup-v2 host |
@@ -46,6 +46,12 @@
 The current stable kernel and newly generated generic initramfs rebooted
 successfully; VA-API, live camera frames and sensor availability were checked
 after that boot.
+
+On 05.12.2026, full 256 MiB and 1 GiB memory-pattern tests passed. Each
+power profile completed 120 seconds of concurrent CPU/VM, Vulkan, Iris 4K60
+transcode and microphone work. Thirty native camera open/close cycles and five
+simultaneous Android/Linux codec cycles passed. No panic, DSP crash or Btrfs
+error was observed in those bounded tests.
 
 Known boot warnings remain for a PMIC probe and audio device-link ordering.
 Known log limitations: a single GMU fenced-register delay was observed without

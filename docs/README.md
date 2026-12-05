@@ -102,6 +102,7 @@
 
 ## Обслуживание
 
+- [Обновление телефона и rootfs на ПК](maintenance/UPDATING_GENTOO.md)
 - [Резервная копия](maintenance/BACKUP.md)
 - [Откат](maintenance/RESTORE.md)
 - [Диагностика по симптомам](maintenance/TROUBLESHOOTING.md)
@@ -111,6 +112,6 @@
 - [Параметры и границы](reference/BUILD_OPTIONS.md)
 - [Изменения 29.11.2026](reference/CHANGELOG.md)
 - [Файлы, назначение и переносимость](reference/FILE_MANIFEST.md)
-- [Состояние аппаратуры на 29.11.2026](reference/HARDWARE_STATUS.md)
+- [Состояние аппаратуры](reference/HARDWARE_STATUS.md)
 - [Службы и порядок запуска](reference/SERVICE_LIST.md)
 - [Закреплённые исходники](reference/SOURCE_REPOSITORIES.md)
