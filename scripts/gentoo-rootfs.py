@@ -329,6 +329,7 @@ env-update
         self.write('/etc/portage/package.use/vermeer-wifi', 'net-wireless/wpa_supplicant tkip\n')
         rebuild = []
         for atom, patch in (
+            ('media-video/ffmpeg-8.1.3', 'ffmpeg-8.1.3-vulkan-flip-coordinates.patch'),
             ('sys-auth/fprintd-1.94.3', 'fprintd-1.94.3-infinite-timeout.patch'),
             ('sys-auth/fprintd-1.94.3', 'fprintd-1.94.3-suspend-release.patch'),
             ('kde-plasma/kscreenlocker-6.7.6', 'kscreenlocker-6.7-start-authentication.patch'),

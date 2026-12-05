@@ -1,0 +1,22 @@
+The last pixel of an image has index size - 1. Using size - pos reads
+outside the image at the first output row or column and shifts the rest.
+
+--- a/libavfilter/vf_flip_vulkan.c
++++ b/libavfilter/vf_flip_vulkan.c
+@@ -100,13 +100,13 @@ static av_cold int init_filter(AVFilterContext *ctx, AVFrame *in, enum FlipType type)
+         switch (type)
+         {
+         case FLIP_HORIZONTAL:
+-            GLSLF(2, vec4 res = imageLoad(input_image[%i], ivec2(size.x - pos.x, pos.y)); ,i);
++            GLSLF(2, vec4 res = imageLoad(input_image[%i], ivec2(size.x - 1 - pos.x, pos.y)); ,i);
+             break;
+         case FLIP_VERTICAL:
+-            GLSLF(2, vec4 res = imageLoad(input_image[%i], ivec2(pos.x, size.y - pos.y)); ,i);
++            GLSLF(2, vec4 res = imageLoad(input_image[%i], ivec2(pos.x, size.y - 1 - pos.y)); ,i);
+             break;
+         case FLIP_BOTH:
+-            GLSLF(2, vec4 res = imageLoad(input_image[%i], ivec2(size.xy - pos.xy));,      i);
++            GLSLF(2, vec4 res = imageLoad(input_image[%i], ivec2(size.xy - ivec2(1) - pos.xy));, i);
+             break;
+         default:
+             GLSLF(2, vec4 res = imageLoad(input_image[%i], pos);                          ,i);
