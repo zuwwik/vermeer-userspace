@@ -37,7 +37,7 @@
   },
   "u-boot": {
     "url": "https://github.com/zuwwik/vermeer-u-boot.git",
-    "revision": "03e3efdf218fb65d6092005866e1e8467bbcdff9"
+    "revision": "5bcd0f19d9553a99405900044eb54c6f93d240ab"
   },
   "hexagonrpc": {
     "url": "https://github.com/linux-msm/hexagonrpc.git",

@@ -13,7 +13,7 @@
 | vermeer-libfprint | [vermeer-libfprint](https://github.com/zuwwik/vermeer-libfprint) | `406a273bde552d976581c1123a489f63e5fe75f9` | уже в источнике / нет |
 | vermeer-qtee-supplicant | [vermeer-qtee-supplicant](https://github.com/zuwwik/vermeer-qtee-supplicant) | `4516ceb3cb721eeffc54dd1d5fb467ab3a2b6b1b` | уже в источнике / нет |
 | kernel | [kernel](https://github.com/zuwwik/vermeer-mainline) | `f799d37436d7c40bd838d65224d9b0b55a8f9d25` | уже в источнике / нет |
-| u-boot | [u-boot](https://github.com/zuwwik/vermeer-u-boot) | `03e3efdf218fb65d6092005866e1e8467bbcdff9` | уже в источнике / нет |
+| u-boot | [u-boot](https://github.com/zuwwik/vermeer-u-boot) | `5bcd0f19d9553a99405900044eb54c6f93d240ab` | уже в источнике / нет |
 | hexagonrpc | [hexagonrpc](https://github.com/linux-msm/hexagonrpc) | `da7a3742ab8d5273a281b70ee11f16fb2cb6a690` | patches/hexagonrpc-0.5-vermeer-registry.patch |
 | libssc | [libssc](https://codeberg.org/DylanVanAssche/libssc) | `033e2a32095c024d6dbdfb1d4ae1db4a94be32f1` | уже в источнике / нет |
 | iio-sensor-proxy | [iio-sensor-proxy](https://gitlab.freedesktop.org/hadess/iio-sensor-proxy) | `0085ddf8ecb173a1c5fcf2344aa40e561125354f` | patches/iio-sensor-proxy-3.9-initial-claims.patch |

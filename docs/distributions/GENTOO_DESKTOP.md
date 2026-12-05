@@ -123,9 +123,10 @@ PowerDevil нужен для блокировки/питания. В SDDM выб
 проверьте `lsinitrd`. Заполните Desktop fstab из
 [BTRFS](../system/BTRFS.md) своими UUID. Kernel/DTB/initrd храните на FAT32
 `linux_boot`; не заменяйте текущий ESP/boot.env до проверки нового U-Boot профиля.
-Проверенный на Nura U-Boot0c91580 ещё не загружает initrd. Закреплённая новая ветка
-03e3efdf добавляет version2/initramfs; она собрана, handover Gentoo на телефоне
-ещё не проверен. [BOOT_MENU](../bootloader/BOOT_MENU.md) описывает различия.
+Прежний Nura U-Boot `0c91580` ещё не загружает initrd. Закреплённый
+`5bcd0f19d955` включает version2/initramfs из `03e3efdf` и проверен при загрузке
+установленной Gentoo на телефоне. Это не подтверждает загрузку каждого нового
+полного rootfs-образа. [BOOT_MENU](../bootloader/BOOT_MENU.md) описывает различия.
 
 Первая загрузка: serial/USB console, журнал сохранять на ПК, проверить root mount,
 Wi-Fi, DRM, touch, audio, SSC, камеру, затем Waydroid. Выполните `./verify.sh`.

@@ -21,9 +21,9 @@ Generic образ должен содержать udev, blkid/root resolver, sw
 жёсткого root= текущей Nura. Root задаётся UUID новой ФС в ESP boot.env.
 
 U-Boot0c91580, проверенный на Nura, вызывает `booti kernel - dtb`.
-Закреплённая ветка03e3efdf добавляет version2/initramfs: отдельную ограниченную
+Закреплённый U-Boot `5bcd0f19d955` включает version2/initramfs из `03e3efdf`: отдельную ограниченную
 загрузку, сохранение **размера initramfs**, SHA256 и передачу `addr:size` в booti.
-Она собрана и проверена упаковщиком; hardware handover новой Gentoo ещё Not tested.
+Загрузка установленной Gentoo с generic initramfs проверена на телефоне.
 Адреса получает LMB allocator, а не конфигурация чужого планшета.
 
 Для другого подготовленного root chroot есть вспомогательный

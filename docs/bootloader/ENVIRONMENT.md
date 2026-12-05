@@ -1,10 +1,11 @@
 # ESP и env whitelist
 
-Работающая Nura использует GPT name `esp` и `/EFI/vermeer/boot.env` version1:
+Прежняя Nura использует GPT name `esp` и `/EFI/vermeer/boot.env` version1:
 Image.gz, полный Linux DTB и их SHA256. Она загружается без initramfs.
 
-Новый сборщик Gentoo создаёт version2 для U-Boot03e3efdf, закреплённого в
-sources.lock. Пример структуры (UUID и хеши ниже — placeholders):
+Сборщик Gentoo создаёт version2 для U-Boot `5bcd0f19d955`, закреплённого в
+sources.lock и проверенного с установленной Gentoo. Пример структуры
+(UUID и хеши ниже — placeholders):
 
 ```text
 vermeer_config_version=2

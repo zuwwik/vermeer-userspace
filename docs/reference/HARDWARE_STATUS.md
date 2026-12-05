@@ -1,4 +1,4 @@
-# Состояние аппаратуры на 04.12.2026
+# Состояние аппаратуры на 05.12.2026
 
 Актуальный Gentoo ARM64/glibc, Plasma Wayland, ядро
 `7.2.0-vermeer-stable` (`4844081af`). Works относится к указанной проверке,
@@ -31,7 +31,7 @@
 | USB device / serial | Works | Live USB console access |
 | USB host in Linux | Works | User reports working OTG; not repeated in the current post-boot checks |
 | USB host in U-Boot | Not working | Disabled after earlier controller aborts; USB flash boot not claimed |
-| U-Boot menu / Linux boot | Works | Previously tested menu and Linux boot; Android chainloading not supported by this stable setup |
+| U-Boot menu / Linux boot | Works | Upstream merge 5bcd0f19d955 tested on Vermeer: boot/vendor_boot readback hashes, repeated UFS reads, Fastboot RAM transfer, USB Mass Storage reads and two Gentoo boots including a Linux reboot. Android chainloading and U-Boot USB host are not supported |
 | Battery monitoring | Works | Capacity, voltage, current and temperature readable; accuracy not calibrated |
 | Charging | Works | USB charging detected; maximum charging power and long-duration behavior not validated |
 | CPU / GPU power profiles | Works | Saver uses schedutil with big-cluster ceilings 1.786/1.843 GHz; little cluster unchanged. Balanced restores full CPU ranges and dynamic GPU. Performance selects CPU/GPU performance governors at stock limits. Readback and resume tested; battery-life gain not measured |

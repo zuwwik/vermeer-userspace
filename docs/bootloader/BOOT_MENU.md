@@ -1,13 +1,15 @@
 # Меню U-Boot и загрузка Gentoo
 
-Проверенный на Nura профиль0c91580 содержит Linux, Fastboot, USB console, shell,
+Проверенный на Gentoo профиль `5bcd0f19d955` содержит Linux, Fastboot, USB console, shell,
 Board information, USB storage, Restart, Power off, Reboot to bootloader.
 Таймаут 30 секунд. Android и переключателя слотов нет.
 
-Закреплённая в `sources.lock` ветка `vermeer-gentoo-images`, commit03e3efdf,
-добавляет initramfs. Пункт Linux назван Gentoo Linux; прежняя конфигурация
-version1 поддерживается. Сборка и упаковка v4 прошли; загрузка новой Gentoo на
-телефоне ещё **Not tested**. Не смешивайте эти два уровня проверки.
+Закреплённая в `sources.lock` версия объединяет профиль initramfs `03e3efdf`
+с upstream `3257d2b37b`. Пункт Linux назван Gentoo Linux; прежняя конфигурация
+version1 поддерживается. На Vermeer проверены загрузка установленной Gentoo,
+повторное чтение всех шести UFS LUN, SHA-256 загрузочных файлов, передача файла
+в RAM через Fastboot и чтение ESP через USB Mass Storage. Эти проверки не
+заменяют отдельный тест нового полного rootfs-образа и длительную эксплуатацию.
 
 Последовательность: `ufs init 0` → `scsi scan` → поиск GPT name `esp` →
 импорт `/EFI/vermeer/boot.env` по whitelist → загрузка Image.gz/DTB, SHA256 →
