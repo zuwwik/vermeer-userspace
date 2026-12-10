@@ -19,7 +19,10 @@ SLOT="0"
 KEYWORDS="~amd64 ~arm ~arm64 ~x86"
 REQUIRED_USE="${PYTHON_REQUIRED_USE}"
 IUSE="apparmor"
-PATCHES=( "${FILESDIR}/${P}-lxc-hook.patch" )
+PATCHES=(
+	"${FILESDIR}/${P}-lxc-hook.patch"
+	"${FILESDIR}/${P}-sensor-stop.patch"
+)
 
 RDEPEND="${PYTHON_DEPS}
 	app-containers/lxc[apparmor?,seccomp]

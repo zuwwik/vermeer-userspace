@@ -1,0 +1,17 @@
+Stop the systemd-managed Vermeer sensor bridge before Android shuts down.
+Waydroid's pidof fallback cannot identify the bridge by its launcher name.
+
+--- a/tools/actions/container_manager.py
++++ b/tools/actions/container_manager.py
+@@ -229,5 +229,11 @@ def stop(args, quit_session=True):
+     try:
+         services.hardware_manager.stop(args)
++        # The Vermeer launcher delegates the sensor process to systemd.
++        sensor_unit = "vermeer-waydroid-sensors.service"
++        if which("systemctl") and os.path.isfile("/etc/systemd/system/" + sensor_unit):
++            tools.helpers.run.user(args, ["systemctl", "stop", sensor_unit],
++                                   check=False)
++
+         status = helpers.lxc.status(args)
+         if status != "STOPPED":
+             helpers.lxc.stop(args)

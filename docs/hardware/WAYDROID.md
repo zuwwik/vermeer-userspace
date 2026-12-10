@@ -26,6 +26,11 @@ waydroid shell dumpsys media.camera
 
 Остановить: user waydroid session stop, затем root waydroid container stop. Не менять mapped .so живого HAL. Используйте install-codec2.py --include-camera с проверкой SHA/ELF, fsync/backup. Не удаляйте /home/USER/.local/share/waydroid/data.
 
+Начиная с `waydroid-1.6.3-r2::vermeer-gentoo`, Waydroid останавливает
+`vermeer-waydroid-sensors.service` перед выключением Android. Это отменяет
+повторный запуск моста после закрытия сессии и обращения к закрытому Binder.
+Состояние службы проверяется командой `systemctl is-active vermeer-waydroid-sensors.service`.
+
 Для удаления файлов BSP используйте пакетный менеджер либо
 [проверяемый откат](../build/INSTALLATION.md). Не переносите musl ELF в glibc.
 Проверки Nura и Gentoo с указанием ограничений собраны в
