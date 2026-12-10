@@ -944,7 +944,7 @@ def main():
             raise SystemExit('Another build or shell is using this work_dir; check its log first')
     if a.phase != 'fetch' and not a.inside_namespace:
         run([sys.executable, PROJECT / 'scripts/fetch-host-tools.py'])
-        command = ['unshare', '--mount', '--pid', '--uts', '--ipc', '--fork', '--kill-child', '--propagation', 'private', '--user']
+        command = ['unshare', '--mount', '--pid', '--mount-proc', '--uts', '--ipc', '--fork', '--kill-child', '--propagation', 'private', '--user']
         if os.geteuid() != 0:
             command += ['--map-auto', '--map-root-user']
         else:

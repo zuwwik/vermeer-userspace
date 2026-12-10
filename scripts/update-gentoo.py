@@ -56,11 +56,10 @@ def update_target(args):
         environment['PKGDIR'] = str(cache)
     if args.sync:
         run(['emerge-webrsync'], env=environment)
-    before = installed(Path('/'))
     command = ['emerge', '--ignore-default-opts', '--jobs=1', '--autounmask=n',
                '--update', '--deep', '--with-bdeps=n', '--usepkg=n', '--getbinpkg=n']
-    run([*command, '--pretend', '@world'], env=environment)
     if args.apply:
+        before = installed(Path('/'))
         if args.cache:
             command.append('--buildpkg')
         run([*command, '@world'], env=environment)
@@ -68,6 +67,8 @@ def update_target(args):
         changed = sorted(name for name, timestamp in after.items()
                          if before.get(name) != timestamp)
         print(json.dumps({'changed_packages': changed}, indent=2), flush=True)
+    else:
+        run([*command, '--pretend', '@world'], env=environment)
     if args.flatpak:
         command = ['flatpak', '--system']
         if args.apply:
@@ -88,7 +89,7 @@ def update_image(args):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit('Another build or image shell is using this tree.')
-        command = ['unshare', '--mount', '--pid', '--uts', '--ipc', '--fork',
+        command = ['unshare', '--mount', '--pid', '--mount-proc', '--uts', '--ipc', '--fork',
                    '--kill-child', '--propagation', 'private', '--user']
         if os.geteuid() == 0:
             command.extend(['--map-users=0:0:65536', '--map-groups=0:0:65536'])
