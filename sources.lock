@@ -33,7 +33,7 @@
   },
   "kernel": {
     "url": "https://github.com/zuwwik/vermeer-mainline.git",
-    "revision": "4844081afd3a41f5c3223c3e47aa117fc9d64deb"
+    "revision": "92487d38be6f94641899bc67c718685136dce14e"
   },
   "u-boot": {
     "url": "https://github.com/zuwwik/vermeer-u-boot.git",
